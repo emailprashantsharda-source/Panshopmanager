@@ -169,8 +169,9 @@ function rnStart(e){if(e)e.preventDefault();var v=(document.getElementById('ph')
 if(v.length!==10){err.textContent='Enter your 10-digit mobile number';document.getElementById('ph').focus();return false;}err.textContent='';
 try{sessionStorage.setItem('rn_intent',JSON.stringify({ph:v,t:Date.now(),src:'self-drive-car-rental-documents-checklist'}));}catch(x){}
 try{gtag('event','sign_up_start',{src:'self-drive-car-rental-documents-checklist'});}catch(x){}
-location.href='./?ph='+v+'&src=self-drive-car-rental-documents-checklist';return false;}
+var go=function(){location.href='./?ph='+v+'&src=self-drive-car-rental-documents-checklist';};if(window.rnSaveLead){window.rnSaveLead(v,'self-drive-car-rental-documents-checklist','trial').then(go,go);}else{go();}return false;}
 function rnFocus(){var f=document.getElementById('start');if(f)f.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(function(){var i=document.getElementById('ph');if(i)i.focus();},350);return false;}
 </script>
+<script src="./rn-lead.js" defer></script>
 </body>
 </html>

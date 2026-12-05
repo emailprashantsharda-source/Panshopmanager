@@ -97,14 +97,13 @@ function rnStart(e){
   err.textContent = '';
   try { sessionStorage.setItem('rn_intent', JSON.stringify({ph: v, t: Date.now(), src: 'car-rental-software-hi'})); } catch (x) {}
   try { gtag('event', 'sign_up_start', {src: 'car-rental-software-hi'}); } catch (x) {}
-  location.href = '/Rent/?ph=' + v + '&src=car-rental-software-hi';
-  return false;
-}
+  var go=function(){location.href='/Rent/?ph='+v+'&src=car-rental-software-hi';};if(window.rnSaveLead){window.rnSaveLead(v,'car-rental-software-hi','trial').then(go,go);}else{go();}return false;}
 function rnFocus(){
   var f = document.getElementById('start'); if (f) f.scrollIntoView({behavior: 'smooth', block: 'center'});
   setTimeout(function(){ var i = document.getElementById('ph'); if (i) i.focus(); }, 350);
   return false;
 }
 </script>
+<script src="/Rent/rn-lead.js" defer></script>
 </body>
 </html>

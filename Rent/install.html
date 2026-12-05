@@ -763,17 +763,27 @@ footer a{color:#BFD4E2;font-weight:700;text-decoration:none}
      twice. The app reads ?ph= and prefills its own field; if it ever stops
      doing so the link still works, it just asks again. */
   var lp=document.getElementById('lg-phone'), lg=document.getElementById('lg-go');
+  /* (Dec 2026) An article's "See how it works" button arrives here as
+     install.html?src=<article>; keep that name so the app and the saved lead
+     still say which article sent the reader. */
+  var SRC=(new URLSearchParams(location.search).get('src')||'').replace(/[^a-z0-9-]/gi,'').slice(0,80)||'install';
   function sync(){
     var v=(lp.value||'').replace(/[^0-9]/g,'').slice(-10);
-    lg.href='./'+(v.length===10?'?ph='+v:'');
+    var qs=[]; if(v.length===10) qs.push('ph='+v); if(SRC!=='install') qs.push('src='+SRC);
+    lg.href='./'+(qs.length?'?'+qs.join('&'):'');
   }
   /* (Oct 2026) Tell the app this tab really asked for a code: it then sends
      the OTP straight away instead of asking "Send OTP?" a second time. A
      shared link has no such marker, so it never sends an SMS by itself. */
-  if(lg) lg.addEventListener('click',function(){
+  if(lg) lg.addEventListener('click',function(e){
     var v=((lp&&lp.value)||'').replace(/[^0-9]/g,'').slice(-10);
     if(v.length===10){ try{ sessionStorage.setItem('rn_intent',
-      JSON.stringify({ph:v,t:Date.now(),src:'install'})); }catch(e){} }
+      JSON.stringify({ph:v,t:Date.now(),src:SRC})); }catch(x){} }
+    /* Save the number as a lead first (max ~0.9 s), then go on to the app. */
+    if(v.length===10 && window.rnSaveLead){
+      e.preventDefault(); var href=lg.href;
+      window.rnSaveLead(v,SRC,'homepage').then(function(){ location.href=href; });
+    }
   });
   if(lp&&lg){ lp.addEventListener('input',sync);
     lp.addEventListener('keydown',function(e){ if(e.key==='Enter'){ sync(); lg.click(); } });
@@ -862,5 +872,6 @@ footer a{color:#BFD4E2;font-weight:700;text-decoration:none}
   paint('y');
 })();
 </script>
+<script src="./rn-lead.js" defer></script>
 </body>
 </html>
