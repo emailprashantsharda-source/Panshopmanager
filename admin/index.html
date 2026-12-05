@@ -4973,5 +4973,181 @@ import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.
 </script>
 <!-- ═══════════ END · SUPPORT TICKETS TAB ═══════════ -->
 
+
+<!-- ═══════════ ADMIN · CHAT LEADS TAB ═══════════
+     Shows every lead the website chatbots saved (homepage, blog articles,
+     RentalNow pages, landing pages) from the chatbot_leads collection via
+     listChatLeads / updateChatLead (admin-only HTTP functions, Bearer token).
+     Additive: injects a tab + view and wraps switchTab. No changes to existing code. -->
+<script type="module">
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+(function () {
+  const BASE = 'https://us-central1-panshopmanager.cloudfunctions.net/';
+  let _all = [], _status = 'new', _src = 'all', _q = '';
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtWhen = (ms) => { if (!ms) return '—'; try { return new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+  const pill = (bg, fg, txt) => `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:${bg};color:${fg}">${txt}</span>`;
+  const btn = (bg, fg, extra) => `padding:7px 12px;border-radius:8px;font-size:12.5px;font-weight:700;font-family:inherit;cursor:pointer;border:1px solid #e5e7eb;background:${bg};color:${fg};text-decoration:none;${extra || ''}`;
+
+  // Where did this lead come from?  → { group, page, paid }
+  function origin(l) {
+    const src = String(l.source || '');
+    const v = String(l.lpVariant || '');
+    let group = 'home', page = '';
+    if (v === 'rentalnow' || /^rentalnow/i.test(src)) { group = 'rental'; page = l.cta || (src.split('\u00b7')[1] || '').trim(); }
+    else if (v === 'blog' || /blog \u00b7/.test(src)) { group = 'blog'; page = l.cta || l.articleSlug || (src.split('\u00b7')[1] || '').trim(); }
+    else if (v) { group = 'lp'; page = v; }
+    const paid = !!(l.paidClick || l.gclid || /\u00b7 PAID\]/.test(l.chatSummary || ''));
+    return { group, page, paid };
+  }
+  const GROUPS = { home: ['Homepage', '#E0F2FE', '#075985'], blog: ['Blog', '#FEF3C7', '#92400E'], rental: ['RentalNow', '#DBEAFE', '#1E3A8A'], lp: ['Landing page', '#F3E8FF', '#6B21A8'] };
+
+  async function api(fn, body) {
+    const user = getAuth(getApp()).currentUser;
+    if (!user) throw new Error('Not signed in');
+    const token = await user.getIdToken();
+    const r = await fetch(BASE + fn, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify(body || {}) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    return data;
+  }
+
+  function injectTab() {
+    if (document.getElementById('tab-chatleads')) return;
+    const anchor = document.getElementById('tab-tickets') || document.getElementById('tab-promo');
+    if (!anchor) return;
+    const b = document.createElement('button');
+    b.className = 'tab-btn'; b.id = 'tab-chatleads'; b.textContent = '💬 Chat Leads';
+    b.onclick = () => window.switchTab('chatleads');
+    anchor.insertAdjacentElement('afterend', b);
+  }
+
+  function injectView() {
+    if (document.getElementById('view-chatleads')) return;
+    const anchor = document.getElementById('view-tickets') || document.getElementById('view-promo');
+    if (!anchor || !anchor.parentNode) return;
+    const v = document.createElement('div');
+    v.id = 'view-chatleads'; v.style.display = 'none';
+    const sel = 'padding:7px 10px;border:1px solid #e5e7eb;border-radius:8px;font-size:13px;font-family:inherit;background:#fff';
+    v.innerHTML =
+      `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 14px">
+         <h2 style="margin:0;font-size:18px">💬 Chat Leads</h2>
+         <span id="cl-count" style="color:#6b7280;font-size:13px"></span>
+         <div style="flex:1"></div>
+         <input id="cl-q" placeholder="Search name, phone, shop, page…" style="${sel};min-width:200px">
+         <select id="cl-src" style="${sel}">
+           <option value="all">All sources</option><option value="home">Homepage</option><option value="blog">Blog</option>
+           <option value="rental">RentalNow</option><option value="lp">Landing pages</option></select>
+         <select id="cl-status" style="${sel}">
+           <option value="new">New</option><option value="contacted">Contacted</option>
+           <option value="converted">Converted</option><option value="dropped">Dropped</option><option value="all">All statuses</option></select>
+         <button id="cl-refresh" style="${btn('#fff', '#374151')}">↻ Refresh</button>
+       </div>
+       <div id="cl-list"></div>`;
+    anchor.insertAdjacentElement('afterend', v);
+    document.getElementById('cl-q').oninput = (e) => { _q = e.target.value.trim().toLowerCase(); render(); };
+    document.getElementById('cl-src').onchange = (e) => { _src = e.target.value; render(); };
+    document.getElementById('cl-status').onchange = (e) => { _status = e.target.value; render(); };
+    document.getElementById('cl-refresh').onclick = () => loadLeads();
+  }
+
+  async function loadLeads() {
+    injectView();
+    const list = document.getElementById('cl-list');
+    if (list) list.innerHTML = '<div style="padding:24px;text-align:center;color:#9ca3af">Loading…</div>';
+    try {
+      const data = await api('listChatLeads', { limit: 500 });
+      _all = data.leads || [];
+      render();
+    } catch (e) {
+      if (list) list.innerHTML = '<div style="padding:24px;text-align:center;color:#991b1b">Failed to load leads: ' + esc(e.message) + '</div>';
+    }
+  }
+  window.loadChatLeads = loadLeads;
+
+  function render() {
+    const list = document.getElementById('cl-list'); if (!list) return;
+    let rows = _all.filter(l => {
+      if (_status !== 'all' && (l.status || 'new') !== _status) return false;
+      const o = origin(l);
+      if (_src !== 'all' && o.group !== _src) return false;
+      if (_q) {
+        const hay = [l.name, l.phone, l.shopName, l.city, l.categoryLabel, l.source, l.cta, l.chatSummary].join(' ').toLowerCase();
+        if (hay.indexOf(_q) < 0) return false;
+      }
+      return true;
+    });
+    const cnt = document.getElementById('cl-count'); if (cnt) cnt.textContent = rows.length + ' of ' + _all.length;
+    if (!rows.length) { list.innerHTML = '<div style="padding:28px;text-align:center;color:#9ca3af">No leads match.</div>'; return; }
+    list.innerHTML = rows.map(l => {
+      const o = origin(l); const g = GROUPS[o.group];
+      const st = l.status || 'new';
+      const stPill = st === 'new' ? pill('#FEF9C3', '#854D0E', 'New') : st === 'contacted' ? pill('#DBEAFE', '#1E3A8A', 'Contacted')
+        : st === 'converted' ? pill('#DCFCE7', '#166534', '✓ Converted') : pill('#F3F4F6', '#4B5563', 'Dropped');
+      const digits = String(l.phone || '').replace(/[^0-9]/g, '');
+      const id = l.id || digits.slice(-10);
+      const who = l.name || l.shopName || 'Unnamed';
+      return `<div style="border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;margin-bottom:10px;background:#fff">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px">
+          <span style="font-weight:800;color:#111827">${esc(who)}</span>
+          <span style="font-size:13px;color:#374151">${esc(l.phone || '')}</span>
+          ${pill(g[1], g[2], g[0])}${o.page ? pill('#F3F4F6', '#374151', esc(o.page)) : ''}${o.paid ? pill('#FFEDD5', '#9A3412', '💰 PAID') : ''}${stPill}
+          <div style="flex:1"></div>
+          <span style="font-size:11.5px;color:#9ca3af">${fmtWhen(l.updatedAt)}${(l.visits > 1) ? ' · ' + l.visits + ' visits' : ''}</span>
+        </div>
+        <div style="font-size:13px;color:#4b5563;margin-bottom:6px">${[l.shopName && l.name ? esc(l.shopName) : '', esc(l.city || ''), esc(l.categoryLabel || ''), 'wants: ' + esc(l.intent || '—') + (l.timing ? ' (' + esc(l.timing) + ')' : '')].filter(Boolean).join(' · ')}</div>
+        ${l.note ? `<div style="font-size:12.5px;color:#374151;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:7px 10px;margin-bottom:8px">📝 ${esc(l.note)}</div>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          ${digits ? `<a href="https://wa.me/${digits}" target="_blank" rel="noopener" style="${btn('#DCFCE7', '#166534')}">WhatsApp</a><a href="tel:${esc(l.phone)}" style="${btn('#fff', '#374151')}">Call</a>` : ''}
+          <button data-sum="${esc(id)}" style="${btn('#fff', '#374151')}">Chat</button>
+          <button data-note="${esc(id)}" style="${btn('#fff', '#374151')}">Note</button>
+          <div style="flex:1"></div>
+          ${st !== 'contacted' ? `<button data-st="contacted|${esc(id)}" style="${btn('#fff', '#1E3A8A')}">Mark contacted</button>` : ''}
+          ${st !== 'converted' ? `<button data-st="converted|${esc(id)}" style="${btn('#111827', '#fff')}">Converted</button>` : ''}
+          ${st !== 'dropped' ? `<button data-st="dropped|${esc(id)}" style="${btn('#fff', '#6b7280')}">Drop</button>` : `<button data-st="new|${esc(id)}" style="${btn('#fff', '#374151')}">Reopen</button>`}
+        </div>
+        <div id="cl-sum-${esc(id)}" style="display:none;margin-top:10px;padding:11px;background:#F9FAFB;border:1px solid #eee;border-radius:8px;font-size:12.5px;white-space:pre-wrap;color:#374151;max-height:220px;overflow:auto">${esc(String(l.chatSummary || '').split(' | ').join('\n'))}\n\nSource: ${esc(l.source || '')}${l.landingPath ? '\nPage: ' + esc(l.landingPath) : ''}${l.utmCampaign ? '\nCampaign: ' + esc(l.utmCampaign) : ''}</div>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('[data-sum]').forEach(b => b.onclick = () => { const el = document.getElementById('cl-sum-' + b.getAttribute('data-sum')); if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none'; });
+    list.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { const [s, id] = b.getAttribute('data-st').split('|'); setStatus(id, s); });
+    list.querySelectorAll('[data-note]').forEach(b => b.onclick = () => addNote(b.getAttribute('data-note')));
+  }
+
+  async function setStatus(id, status) {
+    try {
+      await api('updateChatLead', { leadId: id, status });
+      const l = _all.find(x => (x.id || '') === id); if (l) l.status = status;
+      render();
+    } catch (e) { alert('Could not update lead: ' + e.message); }
+  }
+  async function addNote(id) {
+    const l = _all.find(x => (x.id || '') === id);
+    const note = prompt('Note for this lead:', (l && l.note) || '');
+    if (note === null) return;
+    try { await api('updateChatLead', { leadId: id, note }); if (l) l.note = note; render(); }
+    catch (e) { alert('Could not save note: ' + e.message); }
+  }
+
+  function init() {
+    injectTab(); injectView();
+    if (window.switchTab && !window._chatLeadsHooked) {
+      const orig = window.switchTab;
+      window.switchTab = function (tab) {
+        orig(tab);
+        const vt = document.getElementById('view-chatleads');
+        if (vt) vt.style.display = (tab === 'chatleads') ? 'block' : 'none';
+        if (tab === 'chatleads' && !window._chatLeadsLoaded) { loadLeads(); window._chatLeadsLoaded = true; }
+      };
+      window._chatLeadsHooked = true;
+    }
+  }
+  if (document.readyState !== 'loading') init(); else document.addEventListener('DOMContentLoaded', init);
+  setTimeout(init, 1000);
+})();
+</script>
+<!-- ═══════════ END · CHAT LEADS TAB ═══════════ -->
 </body>
 </html>
