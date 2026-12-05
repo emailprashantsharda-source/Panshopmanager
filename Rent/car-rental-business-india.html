@@ -90,7 +90,7 @@ footer{padding:28px 0 40px;color:var(--t3);font-size:14px}footer nav{display:fle
 </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="brand" href="./install.html"><img src="./icon-192.png" alt="" width="34" height="34"><span>Rental<i>Now</i></span></a><a class="btn sm" href="#start" onclick="return rnFocus()">Start free</a></div></header>
+<header class="top"><div class="wrap"><a class="brand" href="./install.html"><img src="./icon-192.png" alt="" width="34" height="34"><span>Rental<i>Now</i></span></a><a class="btn sm" href="./install.html?src=car-rental-business-india">See how it works</a></div></header>
 <div class="hero"><div class="wrap">
 <div class="crumbs"><a href="./install.html">RentalNow</a> › Car rental business guide</div>
 <h1>Car rental business in India: how to start, what it costs and what it earns</h1>
@@ -216,12 +216,7 @@ footer{padding:28px 0 40px;color:var(--t3);font-size:14px}footer nav{display:fle
 </div></section>
 
 </main>
-<div class="band"><div class="wrap"><h2>Run your rental shop from one phone</h2><p>Bookings, fleet, deposits, km-based billing and daily earnings — for bike, scooty and car rental shops. Fourteen days free, no card.</p><form class="start" id="start" onsubmit="return rnStart(event)" novalidate>
-<label for="ph">Start your 14-day free trial of RentalNow</label>
-<div class="ph"><span>+91</span><input id="ph" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel-national" placeholder="Your mobile number"><button class="btn" type="submit">Get started →</button></div>
-<div class="err" id="ph-err" role="alert"></div>
-<small>We send a one-time code by SMS. No card · No Play Store · Works on any phone. Already a customer? <a href="./">Open the app</a></small>
-</form></div></div>
+<div class="band"><div class="wrap"><h2>Run your rental shop from one phone</h2><p>Bookings, fleet, deposits, km-based billing and daily earnings — for bike, scooty and car rental shops. Fourteen days free, no card.</p><a class="btn" href="./install.html?src=car-rental-business-india">See how RentalNow works &rarr;</a><p style="margin-top:14px;font-size:14px;opacity:.85">Already a customer? <a href="./" style="color:inherit;text-decoration:underline">Open the app</a></p></div></div>
 <footer><div class="wrap"><nav><a href="./car-rental-software">Car rental software</a><a href="./bike-rental-software">Bike &amp; scooty rental software</a><a href="./vehicle-rental-software">Vehicle rental software</a><a href="./business-vehicle-rental">Vehicle rental business guide</a><a href="./rental-agreement-generator">Free rental agreement</a><a href="./guides">Rental business guides</a><a href="./install.html">Pricing and sign in</a></nav>RentalNow · a <a href="https://hisaabnow.com/">HisaabNow</a> product · Made in India</div></footer>
 <script>
 function rnStart(e){if(e)e.preventDefault();var v=(document.getElementById('ph').value||'').replace(/[^0-9]/g,'').slice(-10);var err=document.getElementById('ph-err');
