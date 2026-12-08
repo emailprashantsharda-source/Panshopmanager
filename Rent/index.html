@@ -7871,7 +7871,7 @@ if ('serviceWorker' in navigator) {
    ══════════════════════════════════════════════════════════════════ */
 const Install = {
   evt: null,
-  DISMISS_DAYS: 7,
+  DISMISS_DAYS: 3,
 
   standalone(){
     return window.matchMedia('(display-mode: standalone)').matches
@@ -7884,8 +7884,15 @@ const Install = {
   /* Available means "we can actually put this on their home screen" —
      either Chrome handed us an event, or it is iOS where the manual route
      always exists. */
+  isMobile(){
+    return this.isIOS() || /android|mobile/i.test(navigator.userAgent);
+  },
+  /* A phone that has no event yet still gets the banner: its button opens the
+     step-by-step sheet. Waiting for Chrome's event alone meant that anyone
+     Chrome decided not to ask (installed before, recently dismissed in Chrome's
+     own throttle, in-app browser) never heard about the app at all. */
   available(){
-    return !this.standalone() && (!!this.evt || this.isIOS());
+    return !this.standalone() && (!!this.evt || this.isMobile());
   },
   snoozed(){
     try {
@@ -7918,6 +7925,7 @@ const Install = {
     if (!this.ready()) return;
     if (document.getElementById('rn-install')) return;
     const ios = this.isIOS() && !this.evt;
+    const manual = !this.evt;              /* no one-tap event: button opens the steps */
     const el = document.createElement('div');
     el.id = 'rn-install';
     el.innerHTML =
@@ -7928,12 +7936,39 @@ const Install = {
                                    : 'Install RentalNow') + '</b>' +
       '<span>' + (ios ? 'Tap Share, then "Add to Home Screen".'
                       : 'Opens full screen and works without signal.') + '</span></div>' +
-      (ios ? '' : '<button class="ib" id="rn-inst-go">Install</button>') +
+      (ios ? '<button class="ib" id="rn-inst-go">How</button>'
+           : '<button class="ib" id="rn-inst-go">' + (manual ? 'How' : 'Install') + '</button>') +
       '<button class="ix" id="rn-inst-x" aria-label="Not now">&times;</button>';
     document.body.appendChild(el);
     const go = document.getElementById('rn-inst-go');
-    if (go) go.addEventListener('click', () => Install.prompt());
-    document.getElementById('rn-inst-x').addEventListener('click', () => Install.snooze());
+    if (go) go.addEventListener('click', () => {
+      try { if (window.gtag) gtag('event', 'install_banner_click', { src: 'app', mode: Install.evt ? 'prompt' : 'manual' }); } catch(e){}
+      Install.prompt();
+    });
+    document.getElementById('rn-inst-x').addEventListener('click', () => {
+      try { if (window.gtag) gtag('event', 'install_banner_dismiss', { src: 'app' }); } catch(e){}
+      Install.snooze();
+    });
+    try { if (window.gtag) gtag('event', 'install_banner_shown', { src: 'app', mode: manual ? 'manual' : 'prompt' }); } catch(e){}
+  },
+
+  /* The old code tried once, 2.5 s after Chrome's event. Chrome fires that event
+     early, while the phone-OTP gate is still up, so banner() found the app not
+     ready, returned, and nothing ever called it again after login. This keeps
+     trying (cheap check every 3 s, up to 15 min) until the shop is in the app,
+     then shows it once. Stops as soon as it is shown, installed or snoozed. */
+  watch(){
+    if (this._w) return;
+    let tries = 0;
+    this._w = setInterval(() => {
+      tries++;
+      if (this.standalone() || this.snoozed() || tries > 300 || document.getElementById('rn-install')) {
+        clearInterval(this._w); this._w = null; return;
+      }
+      if (document.hidden) return;
+      this.banner();
+      if (document.getElementById('rn-install')) { clearInterval(this._w); this._w = null; }
+    }, 3000);
   },
 
   async prompt(){
@@ -7991,7 +8026,9 @@ window.Install = Install;
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();          /* keep it, so our own button can fire it */
   Install.evt = e;
-  setTimeout(() => Install.banner(), 2500);
+  const g = document.getElementById('rn-inst-go');      /* a manual banner is already up: upgrade it to one-tap */
+  if (g && !Install.isIOS()) g.textContent = 'Install';
+  Install.watch();
 });
 window.addEventListener('appinstalled', () => {
   Install.evt = null;
@@ -8000,7 +8037,8 @@ window.addEventListener('appinstalled', () => {
   if (typeof toast === 'function') toast('RentalNow installed');
 });
 /* iOS never fires the event, so its banner needs its own nudge. */
-if (Install.isIOS()) setTimeout(() => Install.banner(), 4000);
+/* Same for any phone without the event: start watching, show once logged in. */
+if (Install.isMobile()) Install.watch();
 </script>
 
 <script type="module">
