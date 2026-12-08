@@ -184,6 +184,14 @@ h1,h2,h3{margin:0;letter-spacing:-.02em}
 
 /* ── KPI strip ─────────────────────────────────────────── */
 .kpis{display:flex;gap:9px;margin-bottom:12px}
+/* Roles: a manager the owner has not granted Money sees no earnings figures
+   anywhere. The class is set by R.applyNav(). */
+body.rn-nomoney .mny{display:none!important}
+body.rn-nomoney .dfl-kpi{grid-template-columns:repeat(3,1fr)}
+.pm-row{display:flex;align-items:flex-start;gap:10px;padding:10px 2px;border-bottom:1px solid var(--bd,#e5e7eb)}
+.pm-row input{margin-top:3px;width:18px;height:18px;flex:none}
+.pm-row b{display:block;font-size:13.5px}
+.pm-row span{display:block;font-size:11.5px;color:var(--t3,#6b7280);margin-top:1px}
 .kpi{
   flex:1;background:var(--card);border:1px solid var(--bd);border-radius:13px;
   padding:11px 10px;text-align:center;box-shadow:var(--shadow-sm);
@@ -1189,7 +1197,7 @@ select.in{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=
   <div class="kpis">
     <div class="kpi"><div class="l">Out</div><div class="v" id="k-out">0</div></div>
     <div class="kpi warn"><div class="l">Overdue</div><div class="v" id="k-late">0</div></div>
-    <div class="kpi"><div class="l">Today</div><div class="v" id="k-rev">₹0</div></div>
+    <div class="kpi mny"><div class="l">Today</div><div class="v" id="k-rev">₹0</div></div>
   </div>
   <div class="kpi liab" style="margin-bottom:12px">
     <div class="l">Deposits held — not your money</div>
@@ -1778,7 +1786,8 @@ const R = {
        Out Now looked broken. The Booked button passes {book:true} to opt
        back in. */
     this._bookTab = !!(opts && opts.book);
-    if ((p==='money' && !this.isManager()) || (p==='rates' && !this.isManager())) {
+    if ((p==='money' && !this.can('money')) || (p==='rates' && !this.can('rates')) ||
+        (p==='fleet' && !this.canSeeFleet())) {
       toast('Ask the owner for access'); p = 'out';
     }
     this.page = p;
@@ -1786,7 +1795,7 @@ const R = {
     document.getElementById('pg-'+p).classList.add('active');
     document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));
     document.getElementById('nv-'+p).classList.add('on');
-    document.getElementById('nv-money').style.display = this.isManager() ? '' : 'none';
+    this.applyNav();
     window.scrollTo(0,0);
     this.render();
   },
@@ -1797,6 +1806,46 @@ const R = {
   role(){ return (window.Cloud && Cloud.ready) ? (Cloud.role||'counter') : 'owner'; },
   isOwner(){ return this.role()==='owner'; },
   isManager(){ return ['owner','manager'].includes(this.role()); },
+
+  /* Per-feature permissions. The owner always has everything and counter
+     staff keep their fixed, narrow role. A manager's access is whatever the
+     owner ticked in Staff & roles; anything never set falls back to the
+     default below — and Money is OFF by default, so a manager who has not
+     been explicitly granted it never sees earnings. */
+  PERM_DEFS: [
+    { k:'money', label:'Money & earnings',  def:false,
+      sub:'Money tab, today\u2019s earnings, plan and payments' },
+    { k:'rates', label:'Rates',             def:true,
+      sub:'See the Rates tab and prices' },
+    { k:'fleet', label:'Fleet',             def:true,
+      sub:'See and edit the fleet' },
+    { k:'bills', label:'Cancel & edit bills', def:true,
+      sub:'Cancel a rental, edit or void a settled bill' }
+  ],
+  permDefaults(){ const o={}; this.PERM_DEFS.forEach(d=>o[d.k]=d.def); return o; },
+  myPerms(){
+    const me = ((window.DB&&DB.d&&DB.d.members)||[]).find(m=>m.id===(window.Cloud&&Cloud.uid));
+    return Object.assign(this.permDefaults(), (me && me.perms) || {});
+  },
+  can(k){
+    if (!window.Cloud || !Cloud.ready) return true;      /* single-device mode */
+    const r = this.role();
+    if (r==='owner') return true;
+    if (r==='manager') return !!this.myPerms()[k];
+    return false;                                         /* counter */
+  },
+  /* Counter staff have always seen the Fleet tab read-only; only a manager
+     the owner has switched Fleet off loses it. */
+  canSeeFleet(){ return this.role()!=='manager' || this.can('fleet'); },
+  applyNav(){
+    const show = (id, on) => { const e=document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
+    show('nv-money', this.can('money'));
+    show('nv-rates', this.can('rates'));
+    show('nv-fleet', this.canSeeFleet());
+    /* Only a manager the owner has not granted Money loses the earnings
+       figures; counter staff see exactly what they always did. */
+    document.body.classList.toggle('rn-nomoney', this.role()==='manager' && !this.can('money'));
+  },
   /* A rate card still at zero has not been filled in. Renting against it
      would bill nothing and look like the app lost the money. */
   rateReady(rc){
@@ -1839,7 +1888,7 @@ const R = {
     const t = Cloud.trialInfo();
     /* Billing belongs to whoever pays. Counter staff used to watch the trial
        clock run down on a screen with no button they were allowed to press. */
-    if (t.paid) return this.isManager() ? this.planBanner(t) : '';
+    if (t.paid) return this.can('money') ? this.planBanner(t) : '';
     if (t.active) {
       if (t.daysLeft > 5) return '';
       return `<div class="card" style="background:var(--y-tint);border-color:var(--y-bd)">
@@ -2038,7 +2087,7 @@ const R = {
      something. Fleet allowance is here because it is the only line that
      warns him before he outgrows what he bought. */
   subCard(){
-    if (!window.Cloud || !Cloud.ready || !this.isManager()) return '';
+    if (!window.Cloud || !Cloud.ready || !this.can('money')) return '';
     const t = Cloud.trialInfo();
     if (!t.paid){
       const lapsed = (t.tier && t.subEnds) ? this.planById(t.tier) : null;
@@ -2140,7 +2189,7 @@ const R = {
      implying the shop never paid anything. */
   async payHistory(){
     if (!window.Cloud || !Cloud.ready) return;
-    if (!this.isManager()) return toast('Only the owner can see payments');
+    if (!this.can('money')) return toast('Only the owner can see payments');
     openSheet(`<div class="sheet-hd"><h2>Payments</h2>
         <button class="btn ghost sm" onclick="closeSheet()">Close</button></div>
       <div class="empty"><div class="e">\u{1F9FE}</div><b>Loading\u2026</b></div>`);
@@ -2203,7 +2252,7 @@ const R = {
       <button class="btn${(window.Cloud&&Cloud.ready&&Cloud.trialInfo().paid)?' ghost':''}"
         style="margin-bottom:9px" onclick="R.plans()">
         \u{1F48E} ${(window.Cloud&&Cloud.ready&&Cloud.trialInfo().paid)?'Change plan':'Plans &amp; pricing'}</button>
-      ${this.isManager()?`<button class="btn ghost" style="margin-bottom:9px" onclick="R.payHistory()">
+      ${this.can('money')?`<button class="btn ghost" style="margin-bottom:9px" onclick="R.payHistory()">
         Payments</button>`:''}
       ${(window.Install && !Install.standalone())?`<button class="btn ghost" style="margin-bottom:9px"
         onclick="Install.prompt()">\u2B07 Install app on this phone</button>`:''}
@@ -2513,7 +2562,7 @@ const R = {
 
   async choosePlan(id){
     const p = this.PLANS.find(x=>x.id===id); if (!p) return;
-    if (!this.isManager()) return toast('Ask the owner to pay for the plan');
+    if (!this.can('money')) return toast('Ask the owner to pay for the plan');
     /* Nothing upstream stops this. The server prices whatever tier it is
        handed and the webhook overwrites the expiry it finds — so a second
        purchase of the same tier, mid-term, is real money for zero extra
@@ -2764,29 +2813,73 @@ const R = {
   },
 
   /* ── staff ──────────────────────────────────────────────────────── */
+  permBoxes(prefix, cur){
+    const v = Object.assign(this.permDefaults(), cur||{});
+    return `<div id="${prefix}-perms"><div class="sec-hd">What this manager can see &amp; do</div>`
+      + this.PERM_DEFS.map(d=>`<label class="pm-row"><input type="checkbox" id="${prefix}-${d.k}" ${v[d.k]?'checked':''}>
+          <div><b>${esc(d.label)}</b><span>${esc(d.sub)}</span></div></label>`).join('')
+      + `</div>`;
+  },
+  readPerms(prefix){
+    const o = {};
+    this.PERM_DEFS.forEach(d=>{ const e=document.getElementById(prefix+'-'+d.k); o[d.k] = e ? !!e.checked : d.def; });
+    return o;
+  },
+  roleToggle(roleId, prefix){
+    const e = document.getElementById(prefix+'-perms');
+    if (e) e.style.display = document.getElementById(roleId).value==='manager' ? '' : 'none';
+  },
   staff(){
     const ms = DB.d.members || [];
+    const mine = window.Cloud && Cloud.uid;
     openSheet(`<div class="sheet-hd"><h2>Staff &amp; roles</h2>
         <button class="btn ghost sm" onclick="closeSheet()">Close</button></div>
-      ${ms.map(m=>`<div class="card"><div class="row">
+      ${ms.map(m=>{
+        const edit = m.role!=='owner' && m.id!==mine;
+        return `<div class="card${edit?' tap':''}" ${edit?`onclick="R.staffEdit('${esc(m.id)}')"`:''}><div class="row">
           <b class="grow">${esc(m.phone||m.id)}</b>
-          <span class="pill ${m.role==='owner'?'ok':'out'}">${esc(m.role||'')}</span></div></div>`).join('')}
-      <div class="sec-hd">Invite someone</div>
+          <span class="pill ${m.role==='owner'?'ok':'out'}">${esc(m.role||'')}</span>
+          ${edit?'<span style="font-size:10.5px;font-weight:800;color:var(--p);margin-left:8px">EDIT ›</span>':''}</div></div>`;
+      }).join('')}
+      <div class="sec-hd">Add to your team</div>
       <div class="muted" style="margin:0 2px 10px">They join when they sign in with this number.</div>
       <div class="fld"><input class="in" id="st-ph" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit mobile"></div>
       <div class="fld"><label class="lbl">Role</label>
-        <select class="in" id="st-role">
+        <select class="in" id="st-role" onchange="R.roleToggle('st-role','st')">
           <option value="counter">Counter — rent out &amp; take back only</option>
-          <option value="manager">Manager — also bikes &amp; money</option>
+          <option value="manager">Manager — you choose what they see</option>
         </select></div>
-      <button class="btn" onclick="R.staffAdd()">Send invite</button>`);
+      ${this.permBoxes('st')}
+      <button class="btn" style="margin-top:12px" onclick="R.staffAdd()">Send invite</button>`);
+    this.roleToggle('st-role','st');
   },
   async staffAdd(){
     const ph = document.getElementById('st-ph').value;
     const role = document.getElementById('st-role').value;
-    const res = await Cloud.addStaff(ph, role);
+    const perms = role==='manager' ? this.readPerms('st') : null;
+    const res = await Cloud.addStaff(ph, role, perms);
     if (!res.ok) return toast(res.msg||'Could not invite');
     closeSheet(); toast('Invited — they join when they sign in');
+  },
+  staffEdit(uid){
+    const m = (DB.d.members||[]).find(x=>x.id===uid); if (!m) return;
+    openSheet(`<div class="sheet-hd"><h2>${esc(m.phone||'Team member')}</h2>
+        <button class="btn ghost sm" onclick="R.staff()">Back</button></div>
+      <div class="fld"><label class="lbl">Role</label>
+        <select class="in" id="se-role" onchange="R.roleToggle('se-role','se')">
+          <option value="counter" ${m.role==='counter'?'selected':''}>Counter — rent out &amp; take back only</option>
+          <option value="manager" ${m.role==='manager'?'selected':''}>Manager — you choose what they see</option>
+        </select></div>
+      ${this.permBoxes('se', m.perms)}
+      <button class="btn" style="margin-top:12px" onclick="R.staffSave('${esc(uid)}')">Save</button>`);
+    this.roleToggle('se-role','se');
+  },
+  async staffSave(uid){
+    const role = document.getElementById('se-role').value;
+    const perms = role==='manager' ? this.readPerms('se') : null;
+    const res = await Cloud.setMember(uid, role, perms);
+    if (!res.ok) return toast(res.msg||'Could not save');
+    toast('Saved'); this.staff();
   },
 
   /* ── history: paged query, never a live listener ─────────────────
@@ -3699,7 +3792,7 @@ const R = {
       <div class="dfl-k od${late.length?'':' zero'}"><div class="dfl-k-l">Overdue</div>
         <div class="dfl-k-v">${late.length}</div>
         <div class="dfl-k-s">${lateExtra?money(lateExtra)+' extra running':'none late'}</div></div>
-      <div class="dfl-k ok"><div class="dfl-k-l">Earned today</div>
+      <div class="dfl-k ok mny"><div class="dfl-k-l">Earned today</div>
         <div class="dfl-k-v">${money(todayRev)}</div>
         <div class="dfl-k-s">${settled} rental${settled===1?'':'s'} settled</div></div>
       <div class="dfl-k svc"><div class="dfl-k-l">Deposits held</div>
@@ -3796,7 +3889,7 @@ const R = {
 
   fleetSearch(q){ this._fq = q; this.renderFleet(); },
   fleetSort(){
-    const opts = ['status','earning','idle','name'];
+    const opts = this.can('money') ? ['status','earning','idle','name'] : ['status','idle','name'];
     const cur = opts.indexOf(this._fsort||'status');
     this._fsort = opts[(cur+1) % opts.length];
     toast({ status:'Sorted by status', earning:'Sorted by earned today',
@@ -3909,7 +4002,7 @@ const R = {
       label:       String(vLabel(v)||'')
     }));
     const mv = v => M.get(v.id) || { earnedToday:0, idle:0, bucket:1, label:'' };
-    const sortKey = this._fsort || 'status';
+    const sortKey = (this._fsort === 'earning' && !this.can('money')) ? 'status' : (this._fsort || 'status');
     const sorters = {
       status:  (a,b)=> (mv(a).bucket-mv(b).bucket) || mv(a).label.localeCompare(mv(b).label),
       earning: (a,b)=> mv(b).earnedToday - mv(a).earnedToday,
@@ -3984,7 +4077,7 @@ const R = {
             <div class="fl-meta ell">${esc(vSub(v))||esc(v.model||'')}</div>
             ${who?`<div class="fl-who w-${whoCls} ell">${who}</div>`:''}
           </div>
-          <div class="fl-money">
+          <div class="fl-money mny">
             <div class="fl-m-v${et?'':' nil'}">${et?money(et):'\u2014'}</div>
             <div class="fl-m-l">Earned today</div>
           </div>
@@ -4104,7 +4197,7 @@ const R = {
       label:       String(vLabel(v)||'')
     }));
     const mv = v => M.get(v.id) || { earnedToday:0, idle:0, bucket:1, label:'' };
-    const sortKey = this._fsort || 'status';
+    const sortKey = (this._fsort === 'earning' && !this.can('money')) ? 'status' : (this._fsort || 'status');
     const sorters = {
       status:  (a,b)=> (mv(a).bucket-mv(b).bucket) || mv(a).label.localeCompare(mv(b).label),
       earning: (a,b)=> mv(b).earnedToday - mv(a).earnedToday,
@@ -4164,8 +4257,8 @@ const R = {
             ${this.cbox(ids.length && ids.every(i=>this.selHas(i)))}</th>
           <th>${Noun()}</th><th>Number</th><th>Status</th><th>Right now</th>
           <th class="num">Deposit</th><th class="num">Rentals</th>
-          <th class="num">Earned today</th><th class="num">Lifetime</th>
-          <th class="num">Idle</th><th class="num">Payback</th>
+          <th class="num mny">Earned today</th><th class="num mny">Lifetime</th>
+          <th class="num">Idle</th><th class="num mny">Payback</th>
         </tr></thead><tbody>
         ${!list.length ? `<tr><td colspan="12" class="muted" style="padding:22px;text-align:center">
             No ${noun(1)} match this filter.</td></tr>` : list.map(v=>{
@@ -4219,11 +4312,11 @@ const R = {
               <div class="dfl-sub">${l2}</div></td>
             <td class="num">${rc && this.rateReady(rc) ? money(rc.deposit) : '\u2014'}</td>
             <td class="num">${this.tripsBy(v)}</td>
-            <td class="num"><span class="dfl-earn${et?'':' nil'}">${et?money(et):'\u2014'}</span></td>
-            <td class="num">${money(life)}</td>
+            <td class="num mny"><span class="dfl-earn${et?'':' nil'}">${et?money(et):'\u2014'}</span></td>
+            <td class="num mny">${money(life)}</td>
             <td class="num" ${idle!=null && idle>30 ? 'style="color:var(--danger);font-weight:850"':''}>${
               idle==null?'\u2014':idle}</td>
-            <td class="num">${pb===null ? '<span class="muted">\u2014</span>' :
+            <td class="num mny">${pb===null ? '<span class="muted">\u2014</span>' :
               `<div class="dfl-pb"><div class="dfl-pb-t"><div style="width:${
                 Math.min(100,pb)}%;background:${pbCol}"></div></div>
                 <span class="dfl-pb-n" style="color:${pb>=100?'var(--success-d)':(pb<25?'var(--danger)':'var(--t2)')}">${pb}%</span></div>`}</td>
@@ -4231,7 +4324,7 @@ const R = {
         }).join('')}
       </tbody></table>
       <div class="dfl-foot"><span>Showing ${list.length} of ${live.length} ${noun(1)}</span>
-        <span>Earned today <b style="color:var(--success-d)">${money(todayTotal)}</b>
+        <span class="mny">Earned today <b style="color:var(--success-d)">${money(todayTotal)}</b>
           \u00b7 lifetime <b>${money(lifeTotal)}</b></span></div>
       </div>`;
     if (q){
@@ -4337,7 +4430,7 @@ const R = {
   },
 
   editVehicle(id, preRate){
-    if (!this.isManager()) return toast(`Ask the owner or manager to change ${noun(1)}`);
+    if (!this.isManager() || !this.can('fleet')) return toast(`Ask the owner to change ${noun(1)}`);
     const v = id ? DB.d.vehicles.find(x=>x.id===id) : null;
     const sel = v ? v.rateId : (preRate||'');
     const opts = DB.d.rates.map(r=>
@@ -5343,7 +5436,7 @@ const R = {
             <th class="grp">Overtime<br><span class="rt-th-s">per hr</span></th>
             <th class="grp we">Weekend</th>
             <th class="grp">${Noun(1)}</th>
-            <th>Earned 30d</th>
+            <th class="mny">Earned 30d</th>
           </tr></thead>
           <tbody>${!list.length
             ? `<tr><td colspan="${TIERS.length+6}" class="muted" style="padding:22px;text-align:center">
@@ -5364,7 +5457,7 @@ const R = {
                 ? `<button class="rt-tog on" onclick="R.editRate('${rc.id}')">Set \u203A</button>`
                 : `<button class="rt-tog" onclick="R.editRate('${rc.id}')">Off</button>`}</td>
               <td class="grp"><span class="rt-bk${nb?'':' none'}">${nb}</span></td>
-              <td><span class="rt-earn${et?'':' nil'}">${et?money(et):'\u2014'}</span></td>
+              <td class="mny"><span class="rt-earn${et?'':' nil'}">${et?money(et):'\u2014'}</span></td>
             </tr>`;
           }).join('')}</tbody>
         </table></div>
@@ -6500,7 +6593,7 @@ Please return on time to get your full deposit back.`;
       <button class="btn ghost" style="margin-top:9px" onclick="R.waOverdue('${id}')">Send WhatsApp reminder</button>
       <div class="two" style="margin-top:9px">
         <button class="btn ghost sm" style="width:100%" onclick="R.extend('${id}')">Extend</button>
-        ${this.isManager()?`<button class="btn ghost sm" style="width:100%;color:var(--danger);border-color:var(--danger)"
+        ${this.can('bills')?`<button class="btn ghost sm" style="width:100%;color:var(--danger);border-color:var(--danger)"
           onclick="R.cancelRental('${id}')">Cancel</button>`:''}
       </div>
     `);
@@ -6791,7 +6884,7 @@ Returning on time keeps your full ${money(r.depositHeld)} deposit.`;
      the deposit; nothing is earned because nothing happened. */
   cancelRental(id){
     const r = DB.d.rentals.find(x=>x.id===id); if (!r) return;
-    if (!this.isManager()) return toast('Ask the owner or manager to cancel');
+    if (!this.can('bills')) return toast('Ask the owner to cancel');
     const v = DB.d.vehicles.find(x=>x.id===r.vehicleId);
     openSheet(`<div class="sheet-hd"><h2>Cancel rental</h2>
         <button class="btn ghost sm" onclick="closeSheet()">Close</button></div>
@@ -6835,7 +6928,7 @@ Returning on time keeps your full ${money(r.depositHeld)} deposit.`;
 
   /* ── settled bills: edit and void ─────────────────────────────── */
   editBill(id){
-    if (!this.isManager()) return toast('Ask the owner or manager to edit a bill');
+    if (!this.can('bills')) return toast('Ask the owner to edit a bill');
     const r = ((this._closed||[]).concat((this._h&&this._h.rows)||[])).find(x=>x.id===id);
     if (!r) return toast('Bill not found');
     const c = r.charges || {};
@@ -7816,7 +7909,7 @@ Returning on time keeps your full ${money(r.depositHeld)} deposit.`;
         <div class="muted" style="margin-top:3px">Kept for the record; removed from all totals.</div></div>`:''}
       ${r.customerPhone && !r.voidedAt?`<button class="btn g" style="margin-top:12px" onclick="R.billWa('${esc(id)}')">
         Send this bill on WhatsApp</button>`:''}
-      ${this.isManager() && !r.voidedAt?`<button class="btn ghost" style="margin-top:9px"
+      ${this.can('bills') && !r.voidedAt?`<button class="btn ghost" style="margin-top:9px"
         onclick="R.editBill('${esc(id)}')">Edit or void this bill</button>`:''}`);
   },
 
@@ -8637,7 +8730,7 @@ const Cloud = {
        state only a support call could explain. Rules permit a user to create
        their own membership doc, so this needs nothing from the shopkeeper. */
     setTimeout(() => { this.healMembership(shopId).catch(e => console.warn('heal', e)); }, 1200);
-    bind(collection(db,'rn_shops',shopId,'members'), 'members');
+    bind(collection(db,'rn_shops',shopId,'members'), 'members', () => this.syncSelf());
     /* Remembered so the next launch can attach listeners before any network
        round trip completes. */
     try {
@@ -9497,16 +9590,49 @@ const Cloud = {
   },
 
   /* ── staff ─────────────────────────────────────────────────────── */
-  async addStaff(phone, role){
+  async addStaff(phone, role, perms){
     const ph = String(phone||'').replace(/\D/g,'').slice(-10);
     if (ph.length!==10) return { ok:false, msg:'Enter a 10-digit number' };
     /* We cannot resolve a phone to a uid from the client, so the invite is
        keyed on the number and claimed when that person signs in. */
     try {
-      await setDoc(this.p('invites', 'ph_'+ph), { phone: ph, role, invitedBy: this.uid, at: Date.now() });
-      this.audit('staff.invite', ph, null, { role });
+      const inv = { phone: ph, role, invitedBy: this.uid, at: Date.now() };
+      if (role==='manager' && perms) inv.perms = perms;
+      await setDoc(this.p('invites', 'ph_'+ph), inv);
+      this.audit('staff.invite', ph, null, { role, perms: perms||null });
       return { ok:true };
     } catch(e){ return { ok:false, msg: e.code||e.message }; }
+  },
+  /* Owner changes a team member's role or permissions. The shop's member
+     doc is what the app reads live, so a change lands on their phone
+     without them signing out. */
+  async setMember(uid, role, perms){
+    if (!['counter','manager'].includes(role)) return { ok:false, msg:'Bad role' };
+    try {
+      const data = { role, perms: role==='manager' ? (perms||{}) : null };
+      await setDoc(doc(db,'rn_shops',this.shopId,'members',uid), data, { merge:true });
+      /* Best effort: their login-time role copy. Rules may not let the owner
+         write it; the live member doc above is what the app trusts. */
+      setDoc(doc(db,'rn_members',uid), { shops:{ [this.shopId]: role } }, { merge:true }).catch(()=>{});
+      this.audit('staff.update', uid, null, { role, perms: data.perms });
+      return { ok:true };
+    } catch(e){ return { ok:false, msg: 'Not saved: ' + (e.code||e.message) }; }
+  },
+  /* Keeps this device's role in step with what the owner set. */
+  syncSelf(){
+    try {
+      const me = ((window.DB&&DB.d&&DB.d.members)||[]).find(m=>m.id===this.uid);
+      if (me && ['owner','manager','counter'].includes(me.role)
+          && !(this.shop && this.shop.ownerUid===this.uid) && me.role!==this.role) {
+        this.role = me.role;
+        try { localStorage.setItem('rn_last_role_' + this.uid, this.role); } catch(e){}
+      }
+      if (window.R && this.ready) {
+        R.applyNav();
+        if ((R.page==='money' && !R.can('money')) || (R.page==='rates' && !R.can('rates'))
+            || (R.page==='fleet' && !R.canSeeFleet())) R.nav('out');
+      }
+    } catch(e){ console.warn('syncSelf', e); }
   },
   async claimInvites(){
     const ph = (auth.currentUser && auth.currentUser.phoneNumber || '').replace(/\D/g,'').slice(-10);
@@ -9516,8 +9642,17 @@ const Cloud = {
       for (const d of snap.docs){
         const shopId = d.ref.parent.parent.id;
         const role = d.data().role || 'counter';
-        await setDoc(doc(db,'rn_shops',shopId,'members',this.uid),
-          { role, phone: ph, addedAt: serverTimestamp() });
+        const perms = role==='manager' ? (d.data().perms || null) : null;
+        /* perms ride along when the rules allow the extra field; if they
+           refuse it, join without and let the owner set them from Staff. */
+        try {
+          await setDoc(doc(db,'rn_shops',shopId,'members',this.uid),
+            Object.assign({ role, phone: ph, addedAt: serverTimestamp() }, perms ? { perms } : {}));
+        } catch(e){
+          if (!perms) throw e;
+          await setDoc(doc(db,'rn_shops',shopId,'members',this.uid),
+            { role, phone: ph, addedAt: serverTimestamp() });
+        }
         await setDoc(doc(db,'rn_members',this.uid),
           { shops: { [shopId]: role } }, { merge:true });
       }
