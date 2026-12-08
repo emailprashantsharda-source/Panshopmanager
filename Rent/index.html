@@ -1822,10 +1822,15 @@ const R = {
     { k:'bills', label:'Cancel & edit bills', def:true,
       sub:'Cancel a rental, edit or void a settled bill' }
   ],
+  legacyPerms(){ const o={}; this.PERM_DEFS.forEach(d=>o[d.k]=true); return o; },
   permDefaults(){ const o={}; this.PERM_DEFS.forEach(d=>o[d.k]=d.def); return o; },
   myPerms(){
     const me = ((window.DB&&DB.d&&DB.d.members)||[]).find(m=>m.id===(window.Cloud&&Cloud.uid));
-    return Object.assign(this.permDefaults(), (me && me.perms) || {});
+    /* A manager added before permissions existed has no perms saved and keeps
+       everything they had. Only managers invited with the new form carry an
+       explicit set, where Money starts switched off. */
+    if (me && me.perms) return Object.assign(this.permDefaults(), me.perms);
+    const all = {}; this.PERM_DEFS.forEach(d=>all[d.k]=true); return all;
   },
   can(k){
     if (!window.Cloud || !Cloud.ready) return true;      /* single-device mode */
@@ -2859,8 +2864,20 @@ const R = {
     const perms = role==='manager' ? this.readPerms('st') : null;
     const res = await Cloud.addStaff(ph, role, perms);
     if (!res.ok) return toast(res.msg||'Could not invite');
-    closeSheet(); toast('Invited — they join when they sign in');
+    this.inviteSent(String(ph).replace(/\D/g,'').slice(-10), role);
   },
+  inviteSent(ph, role){
+    const shop = (window.Cloud && Cloud.shop && Cloud.shop.name) || 'my shop';
+    const msg = 'Hi! I have added you to ' + shop + ' on RentalNow as ' +
+      (role==='manager' ? 'a manager' : 'counter staff') + '.\n\n1. Open https://app.hisaabnow.com/Rent/\n2. Sign in with this mobile number (' + ph + ')\n\nYou will join my shop automatically.';
+    this._inviteUrl = 'https://wa.me/91' + ph + '?text=' + encodeURIComponent(msg);
+    openSheet(`<div class="sheet-hd"><h2>Invite saved</h2>
+        <button class="btn ghost sm" onclick="R.staff()">Done</button></div>
+      <div class="card"><div class="muted">+91 ${esc(ph)} will join when they sign in with this number.
+        Send them the link on WhatsApp so they know where to go.</div></div>
+      <button class="btn g" style="margin-top:12px" onclick="R.sendInviteWa()">Send invite on WhatsApp</button>`);
+  },
+  sendInviteWa(){ if (this._inviteUrl) window.open(this._inviteUrl, '_blank'); },
   staffEdit(uid){
     const m = (DB.d.members||[]).find(x=>x.id===uid); if (!m) return;
     openSheet(`<div class="sheet-hd"><h2>${esc(m.phone||'Team member')}</h2>
@@ -2870,9 +2887,18 @@ const R = {
           <option value="counter" ${m.role==='counter'?'selected':''}>Counter — rent out &amp; take back only</option>
           <option value="manager" ${m.role==='manager'?'selected':''}>Manager — you choose what they see</option>
         </select></div>
-      ${this.permBoxes('se', m.perms)}
-      <button class="btn" style="margin-top:12px" onclick="R.staffSave('${esc(uid)}')">Save</button>`);
+      ${this.permBoxes('se', m.perms || this.legacyPerms())}
+      <button class="btn" style="margin-top:12px" onclick="R.staffSave('${esc(uid)}')">Save</button>
+      <button class="btn ghost" style="margin-top:9px;width:100%;color:var(--danger);border-color:var(--danger)"
+        onclick="R.staffRemove('${esc(uid)}')">Remove from team</button>`);
     this.roleToggle('se-role','se');
+  },
+  async staffRemove(uid){
+    const m = (DB.d.members||[]).find(x=>x.id===uid); if (!m) return;
+    if (!confirm('Remove ' + (m.phone||'this person') + ' from your team? They will lose access to this shop.')) return;
+    const res = await Cloud.removeMember(uid, m.phone);
+    if (!res.ok) return toast(res.msg||'Could not remove');
+    toast('Removed'); this.staff();
   },
   async staffSave(uid){
     const role = document.getElementById('se-role').value;
@@ -8168,7 +8194,7 @@ import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, query, where, orderBy, limit, startAfter, documentId,
   onSnapshot, getDoc, getDocs, getDocFromServer, getDocsFromServer,
-  setDoc, updateDoc, runTransaction,
+  setDoc, updateDoc, deleteDoc, deleteField, runTransaction,
   serverTimestamp, writeBatch, onSnapshotsInSync, increment, collectionGroup
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -9618,6 +9644,19 @@ const Cloud = {
       return { ok:true };
     } catch(e){ return { ok:false, msg: 'Not saved: ' + (e.code||e.message) }; }
   },
+  /* Removes access. The invite goes first: claimInvites would otherwise put
+     them straight back in the next time they sign in. */
+  async removeMember(uid, phone){
+    if (uid===this.uid) return { ok:false, msg:'You cannot remove yourself' };
+    try {
+      const ph = String(phone||'').replace(/\D/g,'').slice(-10);
+      if (ph.length===10) { try { await deleteDoc(this.p('invites','ph_'+ph)); } catch(e){ console.warn('invite delete', e); } }
+      await deleteDoc(doc(db,'rn_shops',this.shopId,'members',uid));
+      setDoc(doc(db,'rn_members',uid), { shops:{ [this.shopId]: deleteField() } }, { merge:true }).catch(()=>{});
+      this.audit('staff.remove', uid, null, null);
+      return { ok:true };
+    } catch(e){ return { ok:false, msg:'Not removed: ' + (e.code||e.message) }; }
+  },
   /* Keeps this device's role in step with what the owner set. */
   syncSelf(){
     try {
@@ -9650,8 +9689,10 @@ const Cloud = {
             Object.assign({ role, phone: ph, addedAt: serverTimestamp() }, perms ? { perms } : {}));
         } catch(e){
           if (!perms) throw e;
+          /* Never fall back to a manager with no limits: join as counter and
+             let the owner raise it. */
           await setDoc(doc(db,'rn_shops',shopId,'members',this.uid),
-            { role, phone: ph, addedAt: serverTimestamp() });
+            { role:'counter', phone: ph, addedAt: serverTimestamp() });
         }
         await setDoc(doc(db,'rn_members',this.uid),
           { shops: { [shopId]: role } }, { merge:true });
