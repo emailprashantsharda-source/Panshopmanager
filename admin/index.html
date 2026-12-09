@@ -1004,6 +1004,7 @@
                 <th data-sort="phone">Phone</th>
                 <th data-sort="profession">Type</th>
                 <th data-sort="signupAt">Signed Up</th>
+                <th data-sort="sourceLabel">Source</th>
                 <th data-sort="tier">Tier</th>
                 <th data-sort="subDaysLeft">Expiry</th>
                 <th data-sort="billsUsed">Bills (usage)</th>
@@ -1014,7 +1015,7 @@
               </tr>
             </thead>
             <tbody id="users-tbody">
-              <tr><td colspan="13" class="loading">Loading users...</td></tr>
+              <tr><td colspan="14" class="loading">Loading users...</td></tr>
             </tbody>
           </table>
         </div>
@@ -1872,7 +1873,7 @@
 
   window.loadAll = async function() {
     const tbody = document.getElementById('users-tbody');
-    tbody.innerHTML = '<tr><td colspan="13" class="loading">Loading users...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="14" class="loading">Loading users...</td></tr>';
     try {
       const fn = httpsCallable(functions, 'adminListAllUsers');
       const result = await fn({});
@@ -1891,7 +1892,7 @@
         renderUserTable();
         toast('Using cached users — live load failed', 'error');
       } else {
-        tbody.innerHTML = `<tr><td colspan="13" class="empty">❌ Load failed: ${escapeHtml(err.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="14" class="empty">❌ Load failed: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
   };
@@ -1915,6 +1916,7 @@
         /* (v34_059) so searching "uniform" finds the uniform shops, which is the
            whole reason for recording it */
         (u.shopKind || '').toLowerCase().includes(searchTerm) ||
+        (u.sourceLabel || '').toLowerCase().includes(searchTerm) ||
         (u.shopKindLabel || '').toLowerCase().includes(searchTerm)
       );
     }
@@ -1975,7 +1977,7 @@
     }
 
     if (filtered.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="13" class="empty"><div class="emoji">🔍</div>No users match the filter</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="14" class="empty"><div class="emoji">🔍</div>No users match the filter</td></tr>';
       return;
     }
 
@@ -2043,6 +2045,17 @@
                    '<div style="font-size:9px;color:#9ca3af;letter-spacing:.04em">OTHER</div>';
           })()}</td>
           <td>${signup}</td>
+          <td style="font-size:12px;max-width:190px">${(function(){
+            /* Where this user came from: recorded at signup (signupSource), else the
+               website lead saved under the same number, else not recorded. */
+            var s = u.sourceLabel || '';
+            if (!s) return '<span class="cell-muted" title="Created before source tracking, or opened the app directly with no lead form">not recorded</span>';
+            var ls = u.leadSource || null;
+            var extra = '';
+            if (ls && ls.intent) extra += '<div style="font-size:10.5px;color:#6b7280">asked: ' + escapeHtml(ls.intent) + '</div>';
+            if ((u.signupSource && (u.signupSource.gclid || u.signupSource.fbclid)) || (ls && ls.paid)) extra += '<div style="font-size:10px;font-weight:700;color:#9a3412">PAID</div>';
+            return '<div style="font-weight:600;color:#111827;word-break:break-word">' + escapeHtml(s) + '</div>' + extra;
+          })()}</td>
           <td><span class="tier-pill ${tierClass}">${escapeHtml(u.tierName || 'Trial')}</span></td>
           <td>${expiryStr}</td>
           <td class="progress-cell">${usageHtml}</td>
@@ -4998,11 +5011,24 @@ import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.
     let group = 'home', page = '';
     if (v === 'rentalnow' || /^rentalnow/i.test(src)) { group = 'rental'; page = l.cta || (src.split('\u00b7')[1] || '').trim(); }
     else if (v === 'blog' || /blog \u00b7/.test(src)) { group = 'blog'; page = l.cta || l.articleSlug || (src.split('\u00b7')[1] || '').trim(); }
+    else if (v === 'product') { group = 'product'; page = l.cta || (src.split('\u00b7')[1] || '').trim(); }
     else if (v) { group = 'lp'; page = v; }
     const paid = !!(l.paidClick || l.gclid || /\u00b7 PAID\]/.test(l.chatSummary || ''));
     return { group, page, paid };
   }
-  const GROUPS = { home: ['Homepage', '#E0F2FE', '#075985'], blog: ['Blog', '#FEF3C7', '#92400E'], rental: ['RentalNow', '#DBEAFE', '#1E3A8A'], lp: ['Landing page', '#F3E8FF', '#6B21A8'] };
+  const GROUPS = { home: ['Homepage', '#E0F2FE', '#075985'], blog: ['Blog', '#FEF3C7', '#92400E'], rental: ['RentalNow', '#DBEAFE', '#1E3A8A'], lp: ['Landing page', '#F3E8FF', '#6B21A8'], product: ['Product page', '#DCFCE7', '#166534'] };
+  const INTENTS = { template: ['\uD83D\uDCE5 Free template', '#FEF3C7', '#92400E'], demo: ['\uD83D\uDCDE Wants demo', '#DBEAFE', '#1E3A8A'], trial: ['\uD83D\uDE80 Free trial', '#DCFCE7', '#166534'],
+    pricing: ['\uD83D\uDCB0 Pricing', '#F3E8FF', '#6B21A8'], features: ['\u2728 Features', '#F3E8FF', '#6B21A8'], gst: ['GST', '#F3F4F6', '#374151'], whatsapp: ['WhatsApp', '#DCFCE7', '#166534'] };
+  // Ready-to-send WhatsApp text that matches what the person asked for.
+  function waText(l) {
+    const nm = (l.name || '').trim();
+    const hi = 'Hi' + (nm ? ' ' + nm : '') + ', this is Prashant from HisaabNow. ';
+    const topic = (l.articleTitle || '').replace(/\s*\|.*$/, '').trim();
+    if (l.intent === 'template') return hi + 'You downloaded our free ' + (topic ? '"' + topic + '" template' : 'template') + '. Want to see how HisaabNow does this automatically for your shop, with GST bills, stock and profit? I can show you in 5 minutes.';
+    if (l.intent === 'trial') return hi + 'You started a free HisaabNow trial. Do you need any help setting up your shop or making your first bill?';
+    if (l.intent === 'pricing') return hi + 'You were looking at our pricing. Happy to explain which plan fits your shop. What kind of shop do you run?';
+    return hi + 'You asked for a HisaabNow demo' + (l.timing === 'tomorrow' ? ' for tomorrow' : '') + '. When is a good time to show you how it works?';
+  }
 
   async function api(fn, body) {
     const user = getAuth(getApp()).currentUser;
@@ -5039,7 +5065,7 @@ import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.
          <input id="cl-q" placeholder="Search name, phone, shop, page…" style="${sel};min-width:200px">
          <select id="cl-src" style="${sel}">
            <option value="all">All sources</option><option value="home">Homepage</option><option value="blog">Blog</option>
-           <option value="rental">RentalNow</option><option value="lp">Landing pages</option></select>
+           <option value="rental">RentalNow</option><option value="product">Product pages</option><option value="lp">Landing pages</option></select>
          <select id="cl-status" style="${sel}">
            <option value="new">New</option><option value="contacted">Contacted</option>
            <option value="converted">Converted</option><option value="dropped">Dropped</option><option value="all">All statuses</option></select>
@@ -5074,7 +5100,7 @@ import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.
       const o = origin(l);
       if (_src !== 'all' && o.group !== _src) return false;
       if (_q) {
-        const hay = [l.name, l.phone, l.shopName, l.city, l.categoryLabel, l.source, l.cta, l.chatSummary].join(' ').toLowerCase();
+        const hay = [l.name, l.phone, l.shopName, l.city, l.categoryLabel, l.source, l.cta, l.chatSummary, l.intent, l.utmCampaign, l.utmSource, l.landingPath, l.articleTitle].join(' ').toLowerCase();
         if (hay.indexOf(_q) < 0) return false;
       }
       return true;
@@ -5093,14 +5119,15 @@ import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px">
           <span style="font-weight:800;color:#111827">${esc(who)}</span>
           <span style="font-size:13px;color:#374151">${esc(l.phone || '')}</span>
-          ${pill(g[1], g[2], g[0])}${o.page ? pill('#F3F4F6', '#374151', esc(o.page)) : ''}${o.paid ? pill('#FFEDD5', '#9A3412', '💰 PAID') : ''}${stPill}
+          ${pill(g[1], g[2], g[0])}${o.page ? pill('#F3F4F6', '#374151', esc(o.page)) : ''}${(INTENTS[l.intent] ? pill(INTENTS[l.intent][1], INTENTS[l.intent][2], INTENTS[l.intent][0]) : '')}${o.paid ? pill('#FFEDD5', '#9A3412', '💰 PAID') : ''}${stPill}
           <div style="flex:1"></div>
           <span style="font-size:11.5px;color:#9ca3af">${fmtWhen(l.updatedAt)}${(l.visits > 1) ? ' · ' + l.visits + ' visits' : ''}</span>
         </div>
         <div style="font-size:13px;color:#4b5563;margin-bottom:6px">${[l.shopName && l.name ? esc(l.shopName) : '', esc(l.city || ''), esc(l.categoryLabel || ''), 'wants: ' + esc(l.intent || '—') + (l.timing ? ' (' + esc(l.timing) + ')' : '')].filter(Boolean).join(' · ')}</div>
+        <div style="font-size:12px;color:#6b7280;margin-bottom:6px">Source: ${esc(l.source || '\u2014')}${l.utmCampaign ? ' \u00b7 campaign ' + esc(l.utmCampaign) : ''}${l.landingPath ? ' \u00b7 ' + esc(l.landingPath) : ''}${(l.firstSource && l.firstSource !== l.source) ? ' \u00b7 first seen via ' + esc(l.firstSource) : ''}</div>
         ${l.note ? `<div style="font-size:12.5px;color:#374151;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:7px 10px;margin-bottom:8px">📝 ${esc(l.note)}</div>` : ''}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          ${digits ? `<a href="https://wa.me/${digits}" target="_blank" rel="noopener" style="${btn('#DCFCE7', '#166534')}">WhatsApp</a><a href="tel:${esc(l.phone)}" style="${btn('#fff', '#374151')}">Call</a>` : ''}
+          ${digits ? `<a href="https://wa.me/${digits}?text=${encodeURIComponent(waText(l))}" target="_blank" rel="noopener" style="${btn('#DCFCE7', '#166534')}" title="Opens WhatsApp with a message that matches what they asked for">WhatsApp</a><a href="tel:${esc(l.phone)}" style="${btn('#fff', '#374151')}">Call</a>` : ''}
           <button data-sum="${esc(id)}" style="${btn('#fff', '#374151')}">Chat</button>
           <button data-note="${esc(id)}" style="${btn('#fff', '#374151')}">Note</button>
           <div style="flex:1"></div>
