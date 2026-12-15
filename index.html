@@ -13222,44 +13222,82 @@ return{card:card,editHead:editHead,quick:quick,acts:acts}})();</script>
 })();
 </script>
 
-<!-- ═══════════ HISAABNOW · SUPPLIES BARCODE (salon) · feat/supplies-barcode ═══════════
+<!-- ═══════════ HISAABNOW · SUPPLIES BARCODE (salon) ═══════════
      Scope: barcode scanning ONLY in Supplies, for (1) adding a supply and (2) Stock In.
      Stock Out is untouched: "Log usage" still deducts stock exactly as before.
      Input is a USB / Bluetooth / 2.4G scanner (it types the digits, then Enter). No camera.
        · hnFindSupplyByBarcode(code, exceptId) — looks ONLY in "ingredients", never in "prods"
-       · on the Supplies page (nothing being typed in) a scan is picked up automatically:
-           saved code  -> opens that supply's Restock (Stock In) sheet
-           new code    -> opens Add supply with the barcode filled in
-       · a "Scan" button opens a small box with the same behaviour, for when auto-capture is unwanted
-============================================================================ -->
+       · Supplies page shows a "Scanner ready" strip; a scan works without tapping anything,
+         even when the cursor is in the search box (fast burst + Enter is read as a scan)
+           saved code -> Restock (Stock In) opens; type the quantity and press Enter to save
+           new code   -> "New barcode — add as a new supply?" confirm, then Add supply prefilled
+       · "Scan barcode" button (desktop header / phone floating) opens a scan box
+============================================================ -->
+<style>
+.hnss-strip{display:flex;align-items:center;gap:11px;margin:12px 0;padding:11px 15px;border:1px solid #E8E1D2;background:#FBF8F1;border-radius:12px;font-size:13.5px;line-height:1.35;color:#4A453A;transition:background .2s,border-color .2s}
+.hnss-strip b{font-weight:800;color:#1A1A1A}
+.hnss-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#16A34A;animation:hnssp 2.2s infinite}
+@keyframes hnssp{0%{box-shadow:0 0 0 0 rgba(22,163,74,.45)}70%{box-shadow:0 0 0 8px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+.hnss-msg{margin-left:auto;font-weight:700;text-align:right}
+.hnss-strip.ok{background:#F0FDF4;border-color:#86EFAC}.hnss-strip.ok .hnss-msg{color:#166534}
+.hnss-strip.new{background:#FFFBEB;border-color:#FCD34D}.hnss-strip.new .hnss-msg{color:#92400E}
+.hnss-strip.err{background:#FEF2F2;border-color:#FCA5A5}.hnss-strip.err .hnss-msg{color:#B91C1C}
+#pg-ingredients .hnss-strip{margin:10px 16px}
+.hnss-code{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:24px;font-weight:700;letter-spacing:.06em;text-align:center;padding:16px 10px;margin:6px 0 10px;background:#F6F3EC;border-radius:12px;color:#1A1A1A;word-break:break-all}
+.hnss-sub{text-align:center;color:#6B6557;font-size:14px;line-height:1.5;margin-bottom:6px}
+</style>
 <script>(function(){"use strict";
 if(window.HNSupScan)return;
 function $(id){return document.getElementById(id)}
 function norm(c){return window.hnBarcodeNorm?window.hnBarcodeNorm(c):String(c==null?"":c).trim().toUpperCase()}
 function salon(){try{return !!(window.hnIsSalon&&window.hnIsSalon())}catch(e){return false}}
 function toast(m){try{App.toast(m)}catch(e){}}
+function esc(x){return String(x==null?"":x).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function canEdit(){try{if(window.AppRole&&typeof AppRole.isCashier==="function"&&AppRole.isCashier())return false}catch(e){}return true}
 window.hnFindSupplyByBarcode=function(code,exceptId){var c=norm(code);if(c.length<6)return null;var L=[];try{L=Store.list("ingredients")||[]}catch(e){}for(var i=0;i<L.length;i++){var g=L[i];if(!g||g._deleted||g.deletedAt||g.id===exceptId)continue;if(g.barcode&&norm(g.barcode)===c)return g}return null};
 function onSupplies(){try{if(!salon())return false;if(document.body.classList.contains("hnd-on-supplies"))return true;return !!(window.App&&App.current==="ingredients")}catch(e){return false}}
 function drawerOpen(){var d=$("ps-drawer");return !!(d&&d.classList.contains("open"))}
+function confirmOpen(){return drawerOpen()&&!!$("hnss-confirm")}
 function overlayOpen(){return !!($("hnuse")||$("hnu-log"))}
-function handle(raw){var c=norm(raw);if(!c)return;if(c.length<6||!/^[0-9A-Z\-]+$/.test(c)){toast("Scan again — that barcode was not read fully");return}
+/* ---- status strip ---- */
+var flashT=null;
+function strip(){return $("hnss-strip")}
+function flash(kind,msg){var s=strip();if(!s)return;s.className="hnss-strip "+kind;var m=s.querySelector(".hnss-msg");if(m)m.textContent=msg;clearTimeout(flashT);flashT=setTimeout(function(){var s2=strip();if(!s2)return;s2.className="hnss-strip";var m2=s2.querySelector(".hnss-msg");if(m2)m2.textContent=""},5000)}
+function ensureStrip(){var on=onSupplies()&&canEdit();var s=strip();if(!on){if(s)s.style.display="none";return}
+var host=null,where="afterend";if(document.body.classList.contains("hnd-on-supplies")){host=document.querySelector("#hnd-supplies .hnd-pgh")}else{host=$("ig-stats");where="beforebegin"}
+if(!host)return;if(!s){s=document.createElement("div");s.id="hnss-strip";s.className="hnss-strip";s.innerHTML='<span class="hnss-dot"></span><span><b>Scanner ready</b> — scan a product to add stock, or a new one to add it.</span><span class="hnss-msg"></span>'}
+var want=where==="afterend"?host.nextElementSibling:host.previousElementSibling;if(want!==s){host.insertAdjacentElement(where,s)}s.style.display=""}
+/* ---- handling a scan ---- */
+var pendingCode=null;
+function openRestockFor(g){try{if(g.active===false){toast("“"+(g.name||"This supply")+"” is switched off — turn it on first");flash("err",(g.name||"Supply")+" is switched off");return}
+App.openRestockSheet(g.id);flash("ok","✓ "+(g.name||"Supply")+" — enter quantity");
+setTimeout(function(){var q=$("rs-qty");if(q&&!q.__hnssEnter){q.__hnssEnter=1;q.addEventListener("keydown",function(e){if(e.key==="Enter"&&String(q.value||"").trim()){e.preventDefault();try{App.confirmRestock(g.id)}catch(x){}}})}},150)}catch(e){console.warn("[HNSupScan]",e)}}
+function askAddNew(c){pendingCode=c;var body='<div class="sv2-body" id="hnss-confirm"><div class="hnss-sub">This barcode is not in your supplies yet.</div><div class="hnss-code">'+esc(c)+'</div><div class="hnss-sub">Add it as a new supply? You can scan another product instead.</div></div><div class="sv2-footer"><button type="button" class="sv2-btn sv2-btn-cancel" onclick="App.closeProductSheet()">Cancel</button><button type="button" class="sv2-btn sv2-btn-primary" onclick="HNSupScan.addNew()">Add as new supply</button></div>';
+try{App.openInfoSheet({title:"New barcode",sub:"Not found in Supplies",bodyHTML:body})}catch(e){return}flash("new","New barcode — add it?")}
+function addNew(){var c=pendingCode;pendingCode=null;if(!c)return;try{App.closeProductSheet()}catch(e){}setTimeout(function(){try{App.openIngredientSheet(null,{prefillBarcode:c})}catch(e){console.warn("[HNSupScan]",e)}},120)}
+function handle(raw){var c=norm(raw);if(!c)return;if(c.length<6||!/^[0-9A-Z\-]+$/.test(c)){toast("Scan again — that barcode was not read fully");flash("err","Barcode not read fully — scan again");return}
 if(!canEdit()){toast("View only · ask owner or manager");return}
-var g=window.hnFindSupplyByBarcode(c,null);try{App.closeProductSheet()}catch(e){}
-setTimeout(function(){try{if(g){if(g.active===false){toast("“"+(g.name||"This supply")+"” is switched off — turn it on first");return}toast("✓ "+(g.name||"Supply")+" — enter the quantity received");App.openRestockSheet(g.id)}else{toast("New barcode — add this supply");App.openIngredientSheet(null,{prefillBarcode:c})}}catch(e){console.warn("[HNSupScan]",e)}},90)}
-/* hands-free capture: fast keystrokes + Enter while nothing is being typed into */
-var buf="",last=0;
-document.addEventListener("keydown",function(e){try{if(e.ctrlKey||e.metaKey||e.altKey)return;if(!onSupplies()||overlayOpen()||drawerOpen())return;var t=e.target,tag=t&&t.tagName;var isField=tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||(t&&t.isContentEditable);if(isField&&t.closest&&t.closest("#ps-drawer")){try{t.blur()}catch(x){}isField=false}if(isField)return;var now=Date.now();if(now-last>100)buf="";last=now;if(e.key==="Enter"){if(buf.length>=6){e.preventDefault();var code=buf;buf="";handle(code)}else buf="";return}if(e.key&&e.key.length===1)buf+=e.key}catch(x){}},true);
-/* the Scan button + box */
+var g=window.hnFindSupplyByBarcode(c,null);if(drawerOpen()){try{App.closeProductSheet()}catch(e){}}
+setTimeout(function(){if(g)openRestockFor(g);else askAddNew(c)},90)}
+/* ---- hands-free capture (works with nothing focused, in the search box, and in the Restock quantity box) ---- */
+var buf="",last=0,startVal="",startEl=null;
+document.addEventListener("keydown",function(e){try{if(e.ctrlKey||e.metaKey||e.altKey)return;if(!onSupplies()||overlayOpen())return;
+var t=e.target,tag=t&&t.tagName;var isField=tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"||(t&&t.isContentEditable);var inDrawer=!!(t&&t.closest&&t.closest("#ps-drawer"));
+if(drawerOpen()&&!confirmOpen()&&!(isField&&t.id==="rs-qty"))return;
+if(isField&&inDrawer&&!drawerOpen()){try{t.blur()}catch(x){}isField=false}
+var now=Date.now();if(now-last>100||startEl!==t){buf="";startVal=isField?t.value:"";startEl=t}last=now;
+if(e.key==="Enter"){var code=buf;buf="";if(code.length>=6&&(!isField||(/^[0-9A-Za-z\-]+$/.test(code)&&(code.match(/\d/g)||[]).length>=4))){e.preventDefault();e.stopPropagation();if(isField){try{t.value=startVal;t.dispatchEvent(new Event("input",{bubbles:true}))}catch(x){}}handle(code)}return}
+if(e.key&&e.key.length===1){buf+=e.key;if(isField&&t.id!=="rs-qty"&&inDrawer)buf=""}}catch(x){}},true);
+/* ---- scan box + header/floating button ---- */
 function openBox(){if(!canEdit()){toast("View only · ask owner or manager");return}
-var body='<div style="padding:4px 2px 12px"><input id="hnss-in" class="sv2-input" type="text" inputmode="none" autocomplete="off" placeholder="Scan a barcode now" style="font-size:20px;font-family:\'JetBrains Mono\',ui-monospace,monospace;letter-spacing:.05em" onkeydown="if(event.key===\'Enter\'){event.preventDefault();HNSupScan.submit()}"><div class="sv2-hint" style="margin-top:10px;line-height:1.5">A saved supply opens <b>Stock In</b>. A new barcode opens <b>Add supply</b> with the code filled in.</div></div>';
+var body='<div style="padding:4px 2px 12px"><input id="hnss-in" class="sv2-input" type="text" inputmode="none" autocomplete="off" placeholder="Scan a barcode now" style="font-size:20px;font-family:\'JetBrains Mono\',ui-monospace,monospace;letter-spacing:.05em" onkeydown="if(event.key===\'Enter\'){event.preventDefault();HNSupScan.submit()}"><div class="sv2-hint" style="margin-top:10px;line-height:1.5">A saved supply opens <b>Stock In</b>. A new barcode asks if you want to add it as a new supply.</div></div>';
 try{App.openInfoSheet({title:"Scan barcode",sub:"Use your barcode scanner",bodyHTML:body})}catch(e){return}setTimeout(function(){var i=$("hnss-in");if(i)try{i.focus()}catch(e){}},120)}
 function submit(){var i=$("hnss-in");if(!i)return;var v=i.value;i.value="";handle(v)}
-function btn(){var b=$("hnss-btn");if(!b){b=document.createElement("button");b.id="hnss-btn";b.type="button";b.setAttribute("aria-label","Scan barcode");b.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5v14M8 5v14M12 5v14M16 5v14M20 5v14" stroke-dasharray="0"/></svg><span>Scan</span>';b.style.cssText="position:fixed;left:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;display:none;align-items:center;gap:8px;padding:12px 18px;border:none;border-radius:99px;background:#1C1C1C;color:#fff;font-weight:800;font-size:14px;line-height:1;font-family:inherit;letter-spacing:-.01em;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.28)";b.addEventListener("click",openBox);document.body.appendChild(b)}return b}
+function btn(){var b=$("hnss-btn");if(!b){b=document.createElement("button");b.id="hnss-btn";b.type="button";b.setAttribute("aria-label","Scan barcode");b.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 5v14M8 5v14M12 5v14M16 5v14M20 5v14"/></svg><span>Scan</span>';b.style.cssText="position:fixed;left:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;display:none;align-items:center;gap:8px;padding:12px 18px;border:none;border-radius:99px;background:#1C1C1C;color:#fff;font-weight:800;font-size:14px;line-height:1;font-family:inherit;letter-spacing:-.01em;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.28)";b.addEventListener("click",openBox);document.body.appendChild(b)}return b}
 function hdrBtn(){var hdr=document.querySelector("#hnd-supplies .hnd-pgh-r");if(!hdr||!document.body.classList.contains("hnd-on-supplies"))return null;var b=$("hnss-hbtn");if(!b){b=document.createElement("button");b.id="hnss-hbtn";b.type="button";b.className="hnd-btn";b.style.marginRight="8px";b.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="vertical-align:-2px;margin-right:6px"><path d="M4 5v14M8 5v14M12 5v14M16 5v14M20 5v14"/></svg>Scan barcode';b.addEventListener("click",openBox);hdr.insertBefore(b,hdr.firstChild)}return b}
-function tick(){try{var b=btn();var show=onSupplies()&&canEdit();var h=show?hdrBtn():null;var hb=$("hnss-hbtn");if(hb)hb.style.display=show?"":"none";b.style.display=show&&!h&&!drawerOpen()&&!overlayOpen()?"flex":"none"}catch(e){}}
+function tick(){try{var b=btn();var show=onSupplies()&&canEdit();var h=show?hdrBtn():null;var hb=$("hnss-hbtn");if(hb)hb.style.display=show?"":"none";b.style.display=show&&!h&&!drawerOpen()&&!overlayOpen()?"flex":"none";ensureStrip()}catch(e){}}
 setInterval(tick,700);
-window.HNSupScan={open:openBox,submit:submit,handle:handle};
+window.HNSupScan={open:openBox,submit:submit,handle:handle,addNew:addNew};
 })();</script>
 </body>
 </html>
