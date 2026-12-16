@@ -286,8 +286,8 @@ function createHandlers(deps) {
       const cur = snap.exists ? (snap.data().days || {})[date] || {} : {};
       const next = Object.assign({}, cur, patch);
       for (const k of Object.keys(next)) if (next[k] == null || next[k] === '') delete next[k];
-      if (snap.exists) tx.update(ref, { [`days.${date}`]: next, _lastUpdated: now() });
-      else tx.set(ref, { id: `att_${staffId}_${date.slice(0, 7)}`, kind: 'hn_att', staffId, ym: date.slice(0, 7), days: { [date]: next }, _lastUpdated: now() });
+      if (snap.exists) tx.update(ref, { [`days.${date}`]: next, _lastUpdated: now(), updatedAt: now() });
+      else tx.set(ref, { id: `att_${staffId}_${date.slice(0, 7)}`, kind: 'hn_att', staffId, ym: date.slice(0, 7), days: { [date]: next }, _lastUpdated: now(), updatedAt: now() });
     });
   }
 
@@ -1359,8 +1359,8 @@ function createHandlers(deps) {
         if (e.out !== undefined) { if (e.out && C.hmToMin(e.out) == null) fail('invalid-argument', 'out'); if (e.out) next.o = e.out; else delete next.o; }
         next.src = 's360';
         const empty = !next.m && !next.i && !next.o;
-        if (snap.exists) tx.update(ref, { [`days.${date}`]: empty ? null : next, _lastUpdated: now() });
-        else if (!empty) tx.set(ref, { id: ref.id, kind: 'hn_att', staffId: sid, ym: date.slice(0, 7), days: { [date]: next }, _lastUpdated: now() });
+        if (snap.exists) tx.update(ref, { [`days.${date}`]: empty ? null : next, _lastUpdated: now(), updatedAt: now() });
+        else if (!empty) tx.set(ref, { id: ref.id, kind: 'hn_att', staffId: sid, ym: date.slice(0, 7), days: { [date]: next }, _lastUpdated: now(), updatedAt: now() });
         return cur.m || '';
       });
       if (prevMark !== m) await audit(ctx, { type: 'manual_mark', staffId: sid, staffName: who.name || '', date, from: prevMark, to: m, reason, server: true });
