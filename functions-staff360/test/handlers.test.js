@@ -396,6 +396,30 @@ test('roster sync: the same phone re-keyed (random id -> phone id) hides the sta
   assert.equal(r.staff.filter((x) => /shivali/i.test(x.name)).length, 1, 'listed once');
 });
 
+test('roster sync: complete list hides leftovers the app no longer has; incomplete list never does', async () => {
+  const { h, db } = setup();
+  await grant(h, 'A', 'premium');
+  await h.syncRoster({ shopId: 'A', staff: [{ id: 'keep', name: 'Keep' }, { id: 'ghost', name: 'Ghost' }] }, OWNER_A);
+  const FULL = ['amit', 'riya', 'meena', 'keep'].map((id) => ({ id, name: id })); // fixture already holds amit/riya/meena
+  await h.syncRoster({ shopId: 'A', staff: FULL }, OWNER_A);
+  assert.notEqual(db._store.get('staff360/A/roster/ghost').removed, true, 'not complete -> untouched');
+  const r = await h.syncRoster({ shopId: 'A', staff: FULL, complete: true }, OWNER_A);
+  assert.equal(r.pruned, 1);
+  assert.equal(db._store.get('staff360/A/roster/ghost').removed, true, 'ghost hidden, not deleted');
+  assert.notEqual(db._store.get('staff360/A/roster/keep').removed, true);
+  const e = await h.syncRoster({ shopId: 'A', staff: [], complete: true }, OWNER_A);
+  assert.equal(e.pruned, 0, 'empty list never prunes');
+});
+
+test('roster sync: complete list that would hide most of a big roster is ignored', async () => {
+  const { h, db } = setup();
+  await grant(h, 'A', 'premium');
+  await h.syncRoster({ shopId: 'A', staff: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id })) }, OWNER_A);
+  const r = await h.syncRoster({ shopId: 'A', staff: [{ id: 'a', name: 'a' }], complete: true }, OWNER_A);
+  assert.equal(r.pruned, 0); assert.equal(r.pruneSkipped, true);
+  assert.notEqual(db._store.get('staff360/A/roster/e').removed, true);
+});
+
 test('roster sync: local-only staff appear; removed staff kept but hidden; login-only staff use phone id', async () => {
   const { h, db } = setup();
   await grant(h, 'A', 'premium');

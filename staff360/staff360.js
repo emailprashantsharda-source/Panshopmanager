@@ -1192,12 +1192,14 @@
       return { id: x.id, name: x.name || '', role: x.role || '', phone: x.phoneE164 || x.phone || '', salary: Number(x.salary) || 0, active: x.active !== false };
     });
     var removed = deletedLocal();
-    var key = 's360_roster2_' + shopId(); // v2: forces one fresh push per shop so already-duplicated staff get cleaned up by the server
-    var sig = JSON.stringify([list, removed]);
+    /* Tell the server this is the whole list only once the app has finished downloading the shop's data. */
+    var complete = false; try { complete = !!(window.HisaabSync && HisaabSync.isInitialPullDone && HisaabSync.isInitialPullDone() && list.length > 0); } catch (e) {}
+    var key = 's360_roster3_' + shopId(); // v2: forces one fresh push per shop so already-duplicated staff get cleaned up by the server
+    var sig = JSON.stringify([list, removed, complete]);
     var prev = null; try { prev = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
     if (!force && prev && prev.sig === sig && Date.now() - prev.at < 12 * 3600e3) return Promise.resolve(false);
     if (force && prev && prev.sig === sig && Date.now() - prev.at < 10 * 60e3) return Promise.resolve(false);
-    rosterBusy = call('staff360SyncRoster', { staff: list, removed: removed }).then(function () {
+    rosterBusy = call('staff360SyncRoster', { staff: list, removed: removed, complete: complete }).then(function () {
       try { localStorage.setItem(key, JSON.stringify({ sig: sig, at: Date.now() })); } catch (e) {}
       if (prev && prev.sig !== sig) S.data = {};
       rosterBusy = null; S.rosterFailAt = 0;
