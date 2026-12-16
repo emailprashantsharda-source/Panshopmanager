@@ -218,8 +218,21 @@ function createHandlers(deps) {
         }
       }
     }
+    /* Prune: when the app says its list is COMPLETE (it has finished downloading the shop's data),
+     * a roster entry the app no longer has is a leftover (e.g. staff that vanished without being
+     * marked deleted) and would show up as a ghost in Staff360. Hide it (kept, like any removal).
+     * Safety: never when the list is empty, and not when it would hide more than half of a
+     * roster of 4+ (that smells like a bad list, not a clean-up). */
+    let pruned = 0, pruneSkipped = false;
+    if (data.complete === true && ctx.kind !== 'org' && seen.size > 0) {
+      const all = await coll.get();
+      const stale = all.docs.filter((d) => { const c = d.data() || {}; return !c.removed && !seen.has(d.id); });
+      const active = all.docs.filter((d) => !(d.data() || {}).removed).length;
+      if (active >= 4 && stale.length > active / 2) pruneSkipped = true;
+      else for (const d of stale) { writes.push(coll.doc(d.id).set({ removed: true, prunedAt: now(), updatedAt: now() }, { merge: true })); pruned++; }
+    }
     await Promise.all(writes);
-    return { ok: true, count: seen.size, removed: gone.length + replaced };
+    return { ok: true, count: seen.size, removed: gone.length + replaced + pruned, pruned, pruneSkipped };
   }
 
   async function shifts(shopId) {
