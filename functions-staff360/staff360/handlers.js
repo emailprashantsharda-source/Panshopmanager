@@ -195,8 +195,31 @@ function createHandlers(deps) {
      * or an older copy of the app, must never wipe the team. */
     const gone = Array.isArray(data.removed) ? data.removed.slice(0, 500).map((r) => str(r, 128)).filter((r) => r && !r.includes('/') && !seen.has(r)) : [];
     for (const id of new Set(gone)) writes.push(coll.doc(id).set({ removed: true, updatedAt: now() }, { merge: true }));
+    /* One phone = one person. The app first saves a new staff member under a random id and later
+     * re-keys it to the phone number (login sync); the old id was never reported as removed, so
+     * Staff360 listed the same person twice. When the list carries a phone under one id, an older
+     * roster entry with that same phone under a different id is the stale copy: hide it (kept,
+     * like any removal). Never touches staff merely missing from the list. */
+    let replaced = 0;
+    if (ctx.kind !== 'org') {
+      const phoneOwner = new Map();
+      for (const x of list) {
+        const id = str(x && x.id, 128), ph = str(x && (x.phoneE164 || x.phone), 20).replace(/[^\d+]/g, '');
+        const phone = /^\+\d{10,15}$/.test(ph) ? ph : (/^\d{10}$/.test(ph) ? '+91' + ph : null);
+        if (id && phone && seen.has(id) && !phoneOwner.has(phone)) phoneOwner.set(phone, id);
+      }
+      if (phoneOwner.size) {
+        const existing = await coll.get();
+        for (const d of existing.docs) {
+          const cur = d.data() || {};
+          if (cur.removed || seen.has(d.id) || !cur.phoneE164 || !phoneOwner.has(cur.phoneE164)) continue;
+          writes.push(coll.doc(d.id).set({ removed: true, replacedBy: phoneOwner.get(cur.phoneE164), updatedAt: now() }, { merge: true }));
+          replaced++;
+        }
+      }
+    }
     await Promise.all(writes);
-    return { ok: true, count: seen.size, removed: gone.length };
+    return { ok: true, count: seen.size, removed: gone.length + replaced };
   }
 
   async function shifts(shopId) {
