@@ -5661,7 +5661,7 @@ Rica Wax Aloe, Rica, skin, 650, 800g, 440g, 200g</pre>
             Add your first team member
           </button>
         </div>`;this._renderedStaff=true;return}const _period=this._staffPeriod||"today";const _allSales=typeof Store!=="undefined"&&typeof Store.list==="function"?Store.list("sales")||[]:[];const _now=new Date;const _todayStr=window.tdAt(_now);let _periodFrom=_todayStr;let _periodTo=_todayStr;if(_period==="week"){const _wk=new Date(_now);_wk.setDate(_wk.getDate()-6);_periodFrom=window.tdAt(_wk)}else if(_period==="month"){_periodFrom=_todayStr.slice(0,8)+"01"}else if(_period==="custom"){const _mi=this._staffMonthInfo();_periodFrom=_mi.from;_periodTo=_mi.to}const todayBills=_allSales.filter(b=>b&&b.date&&b.date>=_periodFrom&&b.date<=_periodTo);const statsByName={};const statsByStaffId={};todayBills.forEach(b=>{if(!b)return;if(Array.isArray(b.items)){b.items.forEach(it=>{(window.hnLineShares?hnLineShares(it):[]).forEach(x=>{if(!statsByStaffId[x.staffId])statsByStaffId[x.staffId]={revenue:0,services:0,commission:0};statsByStaffId[x.staffId].revenue+=x.rev;statsByStaffId[x.staffId].services+=Number(it.qty||1);statsByStaffId[x.staffId].commission+=x.comm})})}if(b.createdByName){const key=String(b.createdByName).trim().toLowerCase();if(!key||key==="owner")return;if(!statsByName[key])statsByName[key]={revenue:0,services:0};statsByName[key].revenue+=Number(b.total||0);statsByName[key].services+=1}});const enriched=list.map(s=>{const nameKey=String(s.name||"").trim().toLowerCase();const idStats=s.id&&statsByStaffId[s.id]||{revenue:0,services:0,commission:0};const nameStats=statsByName[nameKey]||{revenue:0,services:0};const isCashier=String(s.role||"").toLowerCase()==="cashier";const isHelper=String(s.role||"").toLowerCase()==="helper";const isSalariedRole=isCashier||isHelper;let revenue,services,commission;if(isCashier){revenue=nameStats.revenue;services=nameStats.services;commission=0}else{const useNameFallback=idStats.services===0&&nameStats.services>0;revenue=idStats.revenue+(useNameFallback?nameStats.revenue:0);services=idStats.services+(useNameFallback?nameStats.services:0);commission=isSalariedRole?0:idStats.commission}return Object.assign({},s,{_todayRevenue:Math.round(revenue),_todayServices:services,_todayCommission:Math.round(commission),_isCashierStat:isCashier})}).sort((a,b)=>b._todayRevenue-a._todayRevenue);const html=enriched.map((s,i)=>{const initials=s.initials||(s.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();const color=s.color||"#000000";const revenue=s._todayRevenue;const services=s._todayServices;const commission=s._todayCommission;let roleLabel=s.role||"";if(roleLabel==="cashier")roleLabel="Cashier";else if(roleLabel==="manager")roleLabel="Manager";const safeStaffId=String(s.id||"").replace(/'/g,"\\'");const origIdx=STAFF.findIndex(x=>x&&x.id&&s.id&&x.id===s.id);const staffRef=safeStaffId?`'${safeStaffId}'`:origIdx>=0?origIdx:0;const _unitSing=s._isCashierStat?"bill":"service";const _unitPlur=s._isCashierStat?"bills":"services";const _periodSuffix=this._staffPeriod==="week"?"this week":this._staffPeriod==="month"?"this month":this._staffPeriod==="custom"?"in "+this._staffMonthInfo().label:"today";let subLine=roleLabel;if(services>0){subLine+=" · "+services+" "+(services===1?_unitSing:_unitPlur);if(commission>0){subLine+=" · ₹"+commission.toLocaleString("en-IN")+" commission"}}else{subLine+=" · No "+(s._isCashierStat?"bills":"sales")+" "+_periodSuffix}return`
-        <div class="li" onclick="App.openStaffDetail(${staffRef})">
+        <div class="li" data-sid="${this.escapeHtml(String(s.id||""))}" onclick="App.openStaffDetail(${staffRef})">
           <div class="rank-badge rank-${i+1<=3?i+1:"n"}">${i+1}</div>
           <div class="li-avatar" style="background:linear-gradient(135deg, ${color}, ${this.darken(color)})">${this.escapeHtml(initials)}</div>
           <div class="li-meta">
@@ -13069,6 +13069,122 @@ try{console.log('[APPT2] salon appointments armed — disable with localStorage.
 })();
 </script>
 <!-- =================== END Step APPT2 block =================== -->
+<!-- =================== Staff page v2 (Dec 2026) ===================
+     Visual redesign of #pg-staff. Re-skins the existing elements (no data logic
+     changed), adds a "Today at the shop" card + per-person status/tips/commission
+     from HNAttend.summary(). Kill switch: localStorage.setItem('HN_STAFF_V2','off'); location.reload() -->
+<style id="hn-staff-v2-css">
+#pg-staff{--sv-ink:#17150F;--sv-cream:#FAF6EC;--sv-line:#EAE1C8;--sv-mute:#6B6557;--sv-gold:#E2B65C;--sv-goldd:#8A5A00}
+html.hn-sv2 #pg-staff .hnd-page-actions h2,html.hn-sv2 #pg-staff .hnd-page-actions .t{letter-spacing:-.02em}
+html.hn-sv2 #hn-st-hero{margin:4px 16px 14px;background:var(--sv-ink);color:var(--sv-cream);border-radius:22px;padding:22px 24px;display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between}
+html.hn-sv2 #hn-st-hero .hs-main{flex:1 1 300px;min-width:0}
+html.hn-sv2 #hn-st-hero .hs-k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--sv-gold)}
+html.hn-sv2 #hn-st-hero .hs-big{display:flex;align-items:baseline;gap:8px;margin-top:6px}
+html.hn-sv2 #hn-st-hero .hs-n{font-size:46px;line-height:50px;font-weight:800;letter-spacing:-.03em}
+html.hn-sv2 #hn-st-hero .hs-of{font-size:18px;font-weight:600;color:#D8D0BA}
+html.hn-sv2 #hn-st-hero .hs-bar{display:flex;gap:3px;height:10px;border-radius:8px;overflow:hidden;margin-top:14px}
+html.hn-sv2 #hn-st-hero .hs-bar i{display:block;height:10px}
+html.hn-sv2 #hn-st-hero .hs-leg{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:12.5px;color:#D8D0BA}
+html.hn-sv2 #hn-st-hero .hs-btn{display:flex;gap:8px;align-items:center;justify-content:center;border:0;background:var(--sv-gold);color:var(--sv-ink);font:700 15px/1 inherit;font-family:inherit;padding:0 22px;border-radius:12px;min-height:48px;cursor:pointer}
+html.hn-sv2 #staff-stats{gap:12px!important;padding-top:0!important;margin-left:16px!important;margin-right:16px!important}
+html.hn-sv2 #staff-stats .stat-card{background:#fff!important;border:1px solid var(--sv-line)!important;border-radius:18px!important;padding:16px 18px!important}
+html.hn-sv2 #staff-stats .stat-lbl{font-size:12.5px!important;font-weight:600!important;color:var(--sv-mute)!important}
+html.hn-sv2 #staff-stats .stat-val{font-size:26px!important;font-weight:800!important;letter-spacing:-.02em;color:var(--sv-ink)}
+html.hn-sv2 #staff-period-chips{display:inline-flex!important;gap:2px;background:#EFE8D6;border-radius:12px;padding:4px!important;margin:6px 16px 8px!important}
+html.hn-sv2 #staff-period-chips .chip{border:0!important;background:transparent!important;color:#4A4536!important;font-weight:600!important;border-radius:9px!important;min-height:40px;padding:0 16px!important;box-shadow:none!important}
+html.hn-sv2 #staff-period-chips .chip.active{background:var(--sv-ink)!important;color:var(--sv-cream)!important}
+html.hn-sv2 #staff-month-select{border-radius:12px!important;border-color:#E3D9BF!important;min-height:42px}
+html.hn-sv2 #hn-st-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 16px 6px}
+html.hn-sv2 #hn-st-shortcuts>div{padding:0!important;margin:0!important;display:flex}html.hn-sv2 #hn-st-shortcuts>div[style*="display: none"],html.hn-sv2 #hn-st-shortcuts>div[style*="display:none"]{display:none}
+html.hn-sv2 #hn-st-shortcuts>div>button{flex:1;border:1px solid var(--sv-line)!important;border-radius:16px!important;background:#fff!important;min-height:64px}
+html.hn-sv2 #pg-staff .section-h{padding-top:10px}
+html.hn-sv2 #pg-staff .section-t{font-size:18px!important;font-weight:800!important;letter-spacing:-.01em;text-transform:none!important;color:var(--sv-ink)!important}
+html.hn-sv2 #staff-list{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:4px 16px 24px!important}
+html.hn-sv2 #staff-list>.li{background:#fff!important;border:1px solid var(--sv-line)!important;border-radius:18px!important;padding:16px!important;margin:0!important;box-shadow:none!important;position:relative;flex-wrap:wrap;align-items:flex-start}
+html.hn-sv2 #staff-list>.li .rank-badge{position:absolute;top:12px;right:12px;width:26px;height:26px;border-radius:8px!important;background:#FFF1D6!important;color:var(--sv-goldd)!important;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+html.hn-sv2 #staff-list>.li .li-meta{padding-right:34px}html.hn-sv2 #staff-list>.li .li-amt{font-weight:800;font-size:17px;letter-spacing:-.01em}
+html.hn-sv2 #staff-list>.li .hn-sv-extra{flex:0 0 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid #F1EAD8}
+html.hn-sv2 .hn-sv-extra .k{font-size:11px;font-weight:600;color:var(--sv-mute);text-transform:uppercase;letter-spacing:.04em}
+html.hn-sv2 .hn-sv-extra .v{font-size:14.5px;font-weight:700;margin-top:2px;color:var(--sv-ink)}
+html.hn-sv2 .hn-sv-chip{display:inline-block;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:20px;margin-left:6px;vertical-align:middle;white-space:nowrap}
+html.hn-sv2 .hn-sv-chip.p{background:#E3F4EA;color:#0B7A3E}html.hn-sv2 .hn-sv-chip.l{background:#E4EEFF;color:#1E4FA8}
+html.hn-sv2 .hn-sv-chip.a{background:#FDE8E6;color:#B42318}html.hn-sv2 .hn-sv-chip.w,html.hn-sv2 .hn-sv-chip.u{background:#EFE8D6;color:#4A4536}
+html.hn-sv2 #staff-list>.empty{grid-column:1/-1;background:var(--sv-ink)!important;color:var(--sv-cream);border-radius:22px;padding:32px 28px!important;text-align:left!important}
+html.hn-sv2 #staff-list>.empty .empty-emoji{display:none}
+html.hn-sv2 #staff-list>.empty .empty-title{color:var(--sv-cream)!important;font-size:26px!important;font-weight:800!important;letter-spacing:-.02em}
+html.hn-sv2 #staff-list>.empty .empty-sub{color:#D8D0BA!important;font-size:15px!important;line-height:22px;max-width:520px}
+html.hn-sv2 #staff-list>.empty .empty-cta{background:var(--sv-gold)!important;color:var(--sv-ink)!important;border:0!important;border-radius:12px!important;font-weight:700;min-height:48px;padding:0 22px!important}
+html.hn-sv2 .hn-sv-steps{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+html.hn-sv2 .hn-sv-steps li{background:#26231A;border-radius:14px;padding:14px;font-size:13.5px;line-height:19px;color:#D8D0BA}
+html.hn-sv2 .hn-sv-steps b{display:block;color:var(--sv-cream);font-size:14.5px;margin-bottom:2px}
+@media(max-width:760px){
+html.hn-sv2 #hn-st-shortcuts{grid-template-columns:1fr}
+html.hn-sv2 #staff-list{grid-template-columns:1fr}
+html.hn-sv2 .hn-sv-steps{grid-template-columns:1fr}
+html.hn-sv2 #hn-st-hero{padding:18px;margin:4px 12px 12px}
+html.hn-sv2 #hn-st-hero .hs-btn{flex:1 1 100%}
+}
+</style>
+<script id="hn-staff-v2-js">(function(){"use strict";
+try{if(localStorage.getItem("HN_STAFF_V2")==="off")return}catch(e){}
+if(window.__hnStV2)return;window.__hnStV2=1;
+document.documentElement.classList.add("hn-sv2");
+function $(id){return document.getElementById(id)}
+function p2(n){return(n<10?"0":"")+n}
+function iso(d){return d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate())}
+function rs(n){return"₹"+Math.round(Number(n)||0).toLocaleString("en-IN")}
+function eligible(){try{return!!(window.HNAttend&&HNAttend.eligible&&HNAttend.eligible())}catch(e){return false}}
+function summary(){try{return eligible()?HNAttend.summary(iso(new Date).slice(0,7)):null}catch(e){return null}}
+var CH={P:["p","Present"],H:["p","Half day"],L:["l","On leave"],A:["a","Absent"],W:["w","Week off"],"":["u","Not marked"]};
+function ensureShortcuts(pg){
+  var w=$("hn-st-shortcuts");
+  if(!w){var first=$("hnat-entry")||$("hntip-entry")||$("s360-entry");if(!first||!first.parentNode)return;
+    w=document.createElement("div");w.id="hn-st-shortcuts";first.parentNode.insertBefore(w,first)}
+  ["hnat-entry","hntip-entry","s360-entry"].forEach(function(id){var e=$(id);if(e&&e.parentNode!==w)w.appendChild(e)});
+}
+function hero(pg,S){
+  var h=$("hn-st-hero");
+  if(!S||!S.rows.length){if(h)h.style.display="none";return}
+  if(!h){h=document.createElement("section");h.id="hn-st-hero";h.setAttribute("aria-label","Today at the shop");
+    var ref=$("staff-stats");if(!ref||!ref.parentNode)return;ref.parentNode.insertBefore(h,ref)}
+  var idx=+iso(new Date).slice(8)-1,c={P:0,H:0,L:0,A:0,W:0,U:0};
+  S.rows.forEach(function(r){var m=r.days&&r.days[idx]||"";if(c[m]!=null)c[m]++;else c.U++});
+  var total=S.rows.length,present=c.P+c.H;
+  var d=new Date,lab=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]+" "+d.getDate()+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()];
+  var seg=function(n,col){return n?'<i style="flex:'+n+';background:'+col+'"></i>':""};
+  var leg=[];if(c.P)leg.push(c.P+" present");if(c.H)leg.push(c.H+" half day");if(c.L)leg.push(c.L+" on leave");if(c.W)leg.push(c.W+" week off");if(c.A)leg.push(c.A+" absent");if(c.U)leg.push(c.U+" not marked");
+  var html='<div class="hs-main"><div class="hs-k">Today at the shop · '+lab+'</div><div class="hs-big"><span class="hs-n">'+present+'</span><span class="hs-of">of '+total+' present</span></div>'+
+   '<div class="hs-bar" role="img" aria-label="'+present+' of '+total+' present">'+seg(c.P,"#3DBB78")+seg(c.H,"#9AD9B5")+seg(c.L,"#8AB4F8")+seg(c.W,"#8F8870")+seg(c.A,"#FF7A59")+seg(c.U,"#4A4536")+'</div>'+
+   '<div class="hs-leg">'+leg.map(function(x){return"<span>"+x+"</span>"}).join("")+'</div></div>'+
+   '<button type="button" class="hs-btn" id="hn-st-mark">Mark attendance</button>';
+  if(h.__html!==html){h.innerHTML=html;h.__html=html;var b=$("hn-st-mark");if(b)b.onclick=function(){try{HNAttend.open()}catch(e){}}}
+  h.style.display="";
+}
+function cards(S){
+  var by={};if(S)S.rows.forEach(function(r){by[r.id]=r});var idx=+iso(new Date).slice(8)-1;
+  var list=$("staff-list");if(!list)return;
+  var lis=list.querySelectorAll(".li[data-sid]");
+  for(var i=0;i<lis.length;i++){var li=lis[i],r=by[li.getAttribute("data-sid")];
+    var ex=li.querySelector(".hn-sv-extra");
+    if(!r){if(ex)ex.remove();var oc=li.querySelector(".hn-sv-chip");if(oc)oc.remove();continue}
+    var m=r.days&&r.days[idx]||"",ch=CH[m]||CH[""];
+    var chip=li.querySelector(".hn-sv-chip");
+    if(!chip){var nm=li.querySelector(".li-name");if(nm){chip=document.createElement("span");nm.appendChild(chip)}}
+    if(chip){chip.className="hn-sv-chip "+ch[0];if(chip.textContent!==ch[1])chip.textContent=ch[1]}
+    var vals=[["Commission",r.commission?rs(r.commission):"—"],["Tips",r.tips?rs(r.tips):"—"],["Days present",String(r.P+r.H)]];
+    var h='';vals.forEach(function(v){h+='<div><div class="k">'+v[0]+'</div><div class="v">'+v[1]+'</div></div>'});
+    if(!ex){ex=document.createElement("div");ex.className="hn-sv-extra";li.appendChild(ex)}
+    if(ex.__h!==h){ex.innerHTML=h;ex.__h=h}
+  }
+  var em=list.querySelector(".empty");
+  if(em&&!em.querySelector(".hn-sv-steps")){var ul=document.createElement("ol");ul.className="hn-sv-steps";
+    ul.innerHTML="<li><b>1. Add a team member</b>Name, role and phone number.</li><li><b>2. Mark attendance</b>One tap per person each morning.</li><li><b>3. Tag bills to staff</b>Revenue, commission and tips show up per person.</li>";em.appendChild(ul)}
+}
+function enhance(){try{var pg=$("pg-staff");if(!pg||!pg.classList.contains("active"))return;ensureShortcuts(pg);var S=summary();hero(pg,S);cards(S)}catch(e){}}
+function hook(){try{if(window.App&&typeof App.renderStaff==="function"&&!App.__hnStV2){var o=App.renderStaff;App.renderStaff=function(){var r=o.apply(this,arguments);try{enhance()}catch(e){}return r};App.__hnStV2=1}}catch(e){}}
+hook();setInterval(function(){hook();enhance()},1200);
+})();</script>
+
 <!-- =================== Staff360 (Nov 2026) ===================
      Premium / King PRO layer on top of Step ATT. Code lives in staff360/.
      All plan + role checks are server-side (staff360* Cloud Functions).
