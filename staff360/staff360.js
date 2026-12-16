@@ -412,7 +412,7 @@
       '<ol style="margin:6px 0 14px 18px;color:#182230;font-size:14.5px;line-height:1.6"><li>Open the HisaabNow app → <b>Staff</b> → <b>+</b> and add the person.</li>' +
       '<li>Open <b>Staff360</b> inside the app once — the list syncs here.</li>' +
       '<li>Back here, tap <b>Edit</b> on them and tick <b>Allow Staff360 login</b>.</li></ol>' +
-      '<div class="s360-acts"><a class="s360-btn" href="https://app.hisaabnow.com/?go=staff360" target="_blank" rel="noopener">Open HisaabNow app</a>' +
+      '<div class="s360-acts"><a class="s360-btn" href="https://app.hisaabnow.com/?go=staff" target="_blank" rel="noopener">Open HisaabNow app</a>' +
       '<button type="button" class="s360-btn sec" data-a="newbiz">Set up a separate Staff360 business</button>' +
       '<button type="button" class="s360-btn sec" data-a="sheetclose">Close</button></div>');
   }
@@ -1264,6 +1264,14 @@
     try {
       var q = new URLSearchParams(location.search);
       var go = q.get('go') || (location.hash === '#staff360' ? 'staff360' : '');
+      if (go === 'staff') {
+        /* ?go=staff -> the app's own Staff page (where people are added). Survives login. */
+        sessionStorage.setItem('s360_go_staff', '1');
+        q.delete('go');
+        var qs0 = q.toString();
+        history.replaceState(history.state, '', location.pathname + (qs0 ? '?' + qs0 : '') + location.hash);
+        return;
+      }
       if (go !== 'staff360') return;
       sessionStorage.setItem(IK, q.get('view') || 'overview');
       q.delete('go'); q.delete('view');
@@ -1271,6 +1279,13 @@
       history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + (location.hash === '#staff360' ? '' : location.hash));
     } catch (e) {}
   })();
+  function consumeStaffIntent() {
+    var f = null; try { f = sessionStorage.getItem('s360_go_staff'); } catch (e) {}
+    if (!f || !shopId()) return;
+    if (!window.App || typeof App.nav !== 'function' || !document.getElementById('pg-staff')) return;
+    try { sessionStorage.removeItem('s360_go_staff'); } catch (e) {}
+    try { App.nav('staff'); } catch (e) {}
+  }
   function consumeIntent() {
     var v = null; try { v = sessionStorage.getItem(IK); } catch (e) {}
     if (!v || !shopId() || !eligible() || !S.stAt) return;
@@ -1284,6 +1299,7 @@
 
   var lastShop = null, lastRole = null;
   function tick() {
+    consumeStaffIntent();
     if (off() || SA) return;
     var sid = shopId(), r = role();
     if (!sid) return;

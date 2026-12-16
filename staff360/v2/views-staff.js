@@ -171,7 +171,7 @@
 
   U.actions['staff-add'] = function () {
     if (St.live && !St.editable) {
-      U.modal({ title: 'Add staff in the HisaabNow app', foot: '<button type="button" class="btn" data-m="close">Close</button><a class="btn pri" href="https://app.hisaabnow.com/" target="_blank" rel="noopener">Open HisaabNow app</a>',
+      U.modal({ title: 'Add staff in the HisaabNow app', foot: '<button type="button" class="btn" data-m="close">Close</button><a class="btn pri" href="https://app.hisaabnow.com/?go=staff" target="_blank" rel="noopener">Open HisaabNow app</a>',
         body: '<p>This is your HisaabNow shop, so its staff list comes from the HisaabNow app. Add the person there; they appear here automatically. Then come back to give them a Staff360 login, a shift and a weekly off.</p>' +
           '<p class="muted" style="margin-top:10px">Want a separate staff list just for Staff360? <a href="#" data-m="close" onclick="S360Store.backend().newBusiness();return false">Set up a separate Staff360 business</a>.</p>' });
       return;
