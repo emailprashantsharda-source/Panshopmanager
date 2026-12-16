@@ -142,7 +142,12 @@
    * Switch back to the older screen with localStorage.setItem('HN_S360_UI', 'old'). */
   function v2On() { if (SA) return false; try { return localStorage.getItem('HN_S360_UI') !== 'old'; } catch (e) { return true; } }
   var V2_ROUTE = { overview: 'dashboard', team: 'staff', register: 'attendance', mark: 'attendance', shifts: 'shifts', requests: 'leave', reports: 'reports', ai: 'ai', whatsapp: 'settings', activity: 'staff', plans: 'plans', settings: 'settings' };
-  function closeV2() { var f = $('s360v2-frame'); if (f) f.remove(); try { document.documentElement.style.overflow = ''; } catch (e) {} }
+  /* Marks and edits made inside Staff360 are saved on the server; pull them into the app right away
+   (the app's own pull runs every ~2 min) so the Staff page and register show them when it closes. */
+  function refreshAfterS360() {
+    try { if (window.HisaabSync && HisaabSync.pullNow) { HisaabSync.pullNow().catch(function () {}); setTimeout(function () { HisaabSync.pullNow().catch(function () {}); }, 4000); } } catch (e) {}
+  }
+  function closeV2() { var f = $('s360v2-frame'); if (f) { f.remove(); refreshAfterS360(); } try { document.documentElement.style.overflow = ''; } catch (e) {} }
   function openV2(view) {
     var a = activeShop();
     if (!a || !a.shopId) { toast('Open a shop first'); return; }
@@ -1187,7 +1192,7 @@
       return { id: x.id, name: x.name || '', role: x.role || '', phone: x.phoneE164 || x.phone || '', salary: Number(x.salary) || 0, active: x.active !== false };
     });
     var removed = deletedLocal();
-    var key = 's360_roster_' + shopId();
+    var key = 's360_roster2_' + shopId(); // v2: forces one fresh push per shop so already-duplicated staff get cleaned up by the server
     var sig = JSON.stringify([list, removed]);
     var prev = null; try { prev = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
     if (!force && prev && prev.sig === sig && Date.now() - prev.at < 12 * 3600e3) return Promise.resolve(false);
