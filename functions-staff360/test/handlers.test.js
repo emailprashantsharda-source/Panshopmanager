@@ -381,6 +381,21 @@ test('expiry downgrades access but keeps data', async () => {
   assert.ok(db._store.get('staff360/A/punches/amit_2026-11-17'), 'punch data kept');
 });
 
+test('roster sync: the same phone re-keyed (random id -> phone id) hides the stale copy, nobody else', async () => {
+  const { h, db } = setup();
+  await grant(h, 'A', 'premium');
+  await h.syncRoster({ shopId: 'A', staff: [{ id: '663f7b6b-uuid', name: 'Shivali', role: 'Sr. Stylist', phone: '9650300236' },
+    { id: 'other', name: 'Other', phone: '9777777777' }, { id: 'noph', name: 'No phone' }] }, OWNER_A);
+  await h.syncRoster({ shopId: 'A', staff: [{ id: '+919650300236', name: 'shivali', role: 'sr. stylist', phone: '9650300236' }] }, OWNER_A);
+  assert.equal(db._store.get('staff360/A/roster/663f7b6b-uuid').removed, true, 'stale copy hidden');
+  assert.equal(db._store.get('staff360/A/roster/663f7b6b-uuid').replacedBy, '+919650300236');
+  assert.equal(db._store.get('staff360/A/roster/+919650300236').removed, false);
+  assert.notEqual(db._store.get('staff360/A/roster/other').removed, true, 'other staff untouched');
+  assert.notEqual(db._store.get('staff360/A/roster/noph').removed, true, 'no-phone staff untouched');
+  const r = await h.staffRoster({ shopId: 'A' }, OWNER_A);
+  assert.equal(r.staff.filter((x) => /shivali/i.test(x.name)).length, 1, 'listed once');
+});
+
 test('roster sync: local-only staff appear; removed staff kept but hidden; login-only staff use phone id', async () => {
   const { h, db } = setup();
   await grant(h, 'A', 'premium');
