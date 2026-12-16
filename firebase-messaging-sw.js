@@ -56,6 +56,7 @@ messaging.onBackgroundMessage(function(payload) {
     badge: '/icons/badge-72.png',
     tag: data.tag || 'hisaabnow-default', // notifications with same tag replace each other
     requireInteraction: false,
+    renotify: true, // alert again even when replacing an earlier notification with the same tag
     data: {
       url: data.click_url || data.url || '/',
       ...data
