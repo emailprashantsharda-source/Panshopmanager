@@ -165,6 +165,8 @@ test('Premium: GPS check-in, duplicate guard, check-out, mirror to register', as
   await rejects(h.punch({ shopId: 'A', action: 'out', gps: gps(T0 + 8.5 * 3600e3) }, EMP_A), 'already-exists');
   const month = db._store.get('shops/A/agents/att_amit_2026-11');
   assert.deepEqual(month.days['2026-11-17'], { m: 'P', i: '09:15', o: '17:45', src: 's360' });
+  assert.equal(typeof month.updatedAt, 'number', "the app's sync only fetches records with updatedAt");
+  assert.equal(month.updatedAt, month._lastUpdated);
   const st = await h.getState({ shopId: 'A' }, EMP_A);
   assert.equal(st.role, 'employee');
   assert.equal(st.me.todayPunch.workedMinutes, 510);
