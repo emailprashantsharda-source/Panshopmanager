@@ -1279,13 +1279,28 @@
       history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + (location.hash === '#staff360' ? '' : location.hash));
     } catch (e) {}
   })();
+  /* ?go=staff: the app itself navigates to Home a few seconds after load (shop
+     sync), which used to undo a one-shot redirect. So keep opening Staff until
+     the user touches the screen, for at most 20s after the shop is ready. */
+  var gsT = 0;
+  function stopStaffIntent() {
+    try { sessionStorage.removeItem('s360_go_staff'); } catch (e) {}
+    document.removeEventListener('pointerdown', stopStaffIntent, true);
+    document.removeEventListener('keydown', stopStaffIntent, true);
+  }
   function consumeStaffIntent() {
     var f = null; try { f = sessionStorage.getItem('s360_go_staff'); } catch (e) {}
     if (!f || !shopId()) return;
     if (!window.App || typeof App.nav !== 'function' || !document.getElementById('pg-staff')) return;
-    try { sessionStorage.removeItem('s360_go_staff'); } catch (e) {}
-    try { App.nav('staff'); } catch (e) {}
+    if (!gsT) {
+      gsT = Date.now();
+      document.addEventListener('pointerdown', stopStaffIntent, true);
+      document.addEventListener('keydown', stopStaffIntent, true);
+    }
+    if (Date.now() - gsT > 20000) { stopStaffIntent(); return; }
+    if (App.current !== 'staff') { try { App.nav('staff'); } catch (e) {} }
   }
+  setInterval(consumeStaffIntent, 500);
   function consumeIntent() {
     var v = null; try { v = sessionStorage.getItem(IK); } catch (e) {}
     if (!v || !shopId() || !eligible() || !S.stAt) return;
@@ -1299,7 +1314,6 @@
 
   var lastShop = null, lastRole = null;
   function tick() {
-    consumeStaffIntent();
     if (off() || SA) return;
     var sid = shopId(), r = role();
     if (!sid) return;
