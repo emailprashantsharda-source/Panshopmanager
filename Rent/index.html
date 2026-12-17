@@ -7500,8 +7500,8 @@ Returning on time keeps your full ${money(r.depositHeld)} deposit.`;
          page can carry, so the hero stays on the rollups and says so. */
       ? '<div class="mn-ghost"><div class="mn-ghost-i">\u2139\uFE0F</div><div class="grow">'
         + '<b>More rentals than the list can show</b><div class="s">The totals below '
-        + 'cover every rental in this period. The bike-wise list shows the most recent '
-        + '1,500 of them — pick a month or a shorter range to see all of it.</div></div></div>'
+        + 'cover every rental in this period. The bike-wise list is too large to load in full '
+        + 'and shows only the most recent ones — pick a month or a shorter range to see all of it.</div></div></div>'
       : '';
     moneyWarn = moneyWarn + rangeNote;
 
@@ -9872,16 +9872,32 @@ const Cloud = {
      being shown a short list as though it were whole. */
   async closedInWindow(start, end, cap){
     const base = collection(db,'rn_shops',this.shopId,'rentals');
-    /* 1500, not 1200. A shop two years in sits around a thousand rentals,
-       and the point of this query is that its "All" list comes back whole
-       rather than one page short of it. */
-    const lim = cap || 1500;
+    /* Paged, not one capped read. This used to be a single limit(1500) query,
+       so a shop past 1,500 rentals on 'All' (2,319 in the case that was
+       reported) got a bike-wise list covering only the latest 1,500 beside a
+       hero covering all of them — the per-bike figures could never add up to
+       the total. Now each field is read in pages of 500 until it runs dry.
+       The ceiling below is only a runaway guard; if a shop ever reaches it
+       the result is still reported as truncated rather than passed off as
+       whole. */
+    const lim = cap || 20000, PAGE = 500;
     const run = async (field) => {
       try {
-        const snap = await getDocs(query(base,
-          where(field, '>=', start), where(field, '<=', end),
-          orderBy(field, 'desc'), limit(lim)));
-        return snap.docs.map(d => Object.assign({ id:d.id }, d.data()));
+        const out = []; let cursor = null, hitCap = false;
+        for (;;){
+          const room = lim - out.length;
+          if (room <= 0){ hitCap = true; break; }
+          const parts = [ where(field, '>=', start), where(field, '<=', end),
+                          orderBy(field, 'desc') ];
+          if (cursor) parts.push(startAfter(cursor));
+          parts.push(limit(Math.min(PAGE, room)));
+          const snap = await getDocs(query(base, ...parts));
+          snap.docs.forEach(d => out.push(Object.assign({ id:d.id }, d.data())));
+          if (snap.docs.length < Math.min(PAGE, room)) break;   /* short page = done */
+          cursor = snap.docs[snap.docs.length - 1];
+        }
+        out.capped = hitCap;
+        return out;
       } catch(e){ console.warn('closedInWindow(' + field + ')', e); return { err:e }; }
     };
     const [a, b] = await Promise.all([run('outAt'), run('settledAt')]);
@@ -9898,7 +9914,7 @@ const Cloud = {
     rowsA.concat(rowsB).forEach(x => {
       if (x && x.status !== 'open' && !by.has(x.id)) by.set(x.id, x); });
     return { rows: Array.from(by.values()),
-             truncated: rowsA.length >= lim || rowsB.length >= lim };
+             truncated: !!(rowsA.capped || rowsB.capped) };
   },
 
   /* ── sync status ──────────────────────────────────────────────── */
