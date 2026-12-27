@@ -129,16 +129,10 @@
 
   <!-- Desktop / fallback -->
   <div id="view-desktop" class="hide" style="width:100%">
-    <h1>Install HisaabNow on your computer</h1>
-    <p class="sub">Works on Windows, Mac and Linux. Opens in its own window with a desktop icon.</p>
-    <button type="button" id="installBtnD" class="btn btn-primary hide">⬇️ Install on this computer</button>
-    <div class="steps">
-      <h2 id="d-head">How to install</h2>
-      <div class="step"><div class="n">1</div><div class="t"><b>Chrome or Edge:</b> click the <b>install icon</b> at the right end of the address bar, or menu ⋮ → “Install HisaabNow”.</div></div>
-      <div class="step"><div class="n">2</div><div class="t"><b>Safari on Mac:</b> File → <b>“Add to Dock”</b>.</div></div>
-    </div>
+    <h1>Open this on your phone</h1>
+    <p class="sub">HisaabNow installs on your phone’s home screen. Open this link on your Android or iPhone:</p>
     <a href="./" class="btn btn-dark">Open HisaabNow in browser</a>
-    <p class="note">On a phone? Open this same page there to install it.</p>
+    <p class="note">On a phone, you’ll get a one-tap <b>Install</b> button here.</p>
   </div>
 
   <!-- Loading -->
@@ -178,7 +172,6 @@
     e.preventDefault();
     deferredPrompt = e;
     promptReady = true;
-    if (!isMobile){ document.getElementById('installBtnD').classList.remove('hide'); return; }
     if (!isStandalone) show('view-install');
   });
 
@@ -190,7 +183,7 @@
   document.addEventListener('DOMContentLoaded', function(){
     if (isStandalone){ show('view-open'); return; }
     if (isIOS){ show('view-ios'); return; }
-    if (!isMobile){ show('view-desktop'); return; }
+    if (!isMobile){ location.replace('./' + location.search); return; }
 
     // Android: wait briefly for beforeinstallprompt to fire
     show('view-loading');
@@ -208,9 +201,6 @@
 
   // Install button → fire the native prompt
   document.addEventListener('click', function(ev){
-    if (ev.target && ev.target.id === 'installBtnD' && deferredPrompt){
-      deferredPrompt.prompt(); deferredPrompt = null; ev.target.classList.add('hide'); return;
-    }
     if (ev.target && ev.target.id === 'installBtn'){
       var btn = ev.target;
       if (deferredPrompt){
