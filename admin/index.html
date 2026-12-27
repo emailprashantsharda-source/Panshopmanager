@@ -5243,18 +5243,19 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
       const sum = {}; COLS.forEach(c => sum[c[0]] = en[c[0]] + hi[c[0]]);
       return `<div style="${card}"><div style="font-weight:800;font-size:15px">${p[1]}</div><div style="font-size:12px;color:#6b7280;margin-bottom:8px">${p[2]}</div>` +
         `<table style="width:100%;border-collapse:collapse"><tr><th style="${left(th)}"></th>${COLS.map(c => `<th style="${th}">${c[1]}</th>`).join('')}</tr>` +
-        line('English', en) + line('Hindi', hi) + line('Total', sum, true) + '</table></div>';
+        line('English', en) + line('Hindi', hi) + line('Total', sum, true) + '</table><div style="margin-top:10px;background:#F1ECFE;border-radius:9px;padding:9px 11px;font-size:13px">PDF downloads without a mobile<br><b>English ' + (d.trafficError ? '—' : en.pdfs || 0) + ' · Hindi ' + (d.trafficError ? '—' : hi.pdfs || 0) + '</b></div></div>';
     }).join('');
     const from = s => { const p = PAGES.find(x => s.indexOf(x[0] + '_') === 0); return p ? p[3] + ' · ' + s.slice(-2).toUpperCase() : 'Other'; };
     h += `<div style="${card}"><div style="font-weight:800;font-size:15px;margin-bottom:6px">Latest sign-ups</div>` + (d.signups.length
-      ? `<table style="width:100%;border-collapse:collapse"><tr><th style="${left(th)}">Mobile</th><th style="${th}">Came from</th><th style="${th}">Bills saved</th><th style="${th}">Date</th></tr>` +
-        d.signups.map(s => `<tr><td style="${left(td)};white-space:nowrap"><a href="tel:${esc(s.phone)}" style="color:inherit">${esc(String(s.phone).replace(/^\+91/, ''))}</a></td><td style="${td}">${esc(from(s.source))}</td><td style="${td}">${s.bills == null ? '—' : s.bills}</td><td style="${td};white-space:nowrap">${new Date(s.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}</td></tr>`).join('') + '</table>'
+      ? `<table style="width:100%;border-collapse:collapse"><tr><th style="${left(th)}">Mobile</th><th style="${th}">Came from</th><th style="${th};white-space:normal">Bills saved</th><th style="${th}">PDFs</th><th style="${th}">Date</th></tr>` +
+        d.signups.map(s => `<tr><td style="${left(td)};white-space:nowrap"><a href="tel:${esc(s.phone)}" style="color:inherit">${esc(String(s.phone).replace(/^\+91/, ''))}</a></td><td style="${td}">${esc(from(s.source))}</td><td style="${td}">${s.bills == null ? '—' : s.bills}</td><td style="${td}">${s.pdfs || 0}</td><td style="${td};white-space:nowrap">${new Date(s.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}</td></tr>`).join('') + '</table>'
       : '<div style="font-size:13px;color:#9ca3af">No sign-ups in this period.</div>') + '</div>';
     const notes = [];
     if (!d.trafficError && other.iosOpens) notes.push(other.iosOpens + ' first open(s) from an iPhone Home Screen (iPhones do not report installs, so these are not in the totals).');
     if (!d.trafficError && other.installs) notes.push(other.installs + ' install(s) from visitors who did not come through these pages.');
+    if (!d.trafficError && other.pdfs) notes.push(other.pdfs + ' PDF download(s) without a mobile from visitors who did not come through these pages.');
     if (other.signups) notes.push(other.signups + ' sign-up(s) from visitors who did not come through these pages.');
-    h += `<div style="font-size:12px;color:#6b7280">${notes.map(esc).join('<br>')}${notes.length ? '<br>' : ''}Installs and sign-ups count from 27 Dec 2026. Google Analytics numbers can be a few hours late.</div>`;
+    h += `<div style="font-size:12px;color:#6b7280">${notes.map(esc).join('<br>')}${notes.length ? '<br>' : ''}Installs, sign-ups and PDF downloads count from 27 Dec 2026. Google Analytics numbers can be a few hours late.</div>`;
     el('gi-body').innerHTML = h;
   }
 
