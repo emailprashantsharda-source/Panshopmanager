@@ -5229,6 +5229,25 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
     }
   }
 
+  // Who uses the installed app. Not tied to the date buttons above.
+  function appUsers(d) {
+    const a = d.app;
+    if (!a) return '';
+    const day = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const short = iso => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+    const now = Date.now();
+    const when = iso => day(iso) === day(now) ? 'Today' : day(iso) === day(now - 86400000) ? 'Yesterday' : short(iso);
+    const box = (k, v) => `<div style="${card};margin:0;padding:12px"><div style="font-size:12px;color:#6b7280">${k}</div><div style="font-size:23px;font-weight:800">${v}</div></div>`;
+    const top = td + ';vertical-align:top';
+    let h = '<div style="font-weight:800;font-size:16px;margin:4px 0 2px">📱 App users</div><div style="font-size:12px;color:#6b7280;margin-bottom:8px">Active = opened the installed app in the last 7 days</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">' + box('Active', a.active) + box('Inactive', a.inactive) + box('No mobile', d.trafficError ? '—' : d.anonApps || 0) + '</div>';
+    h += `<div style="${card};margin-bottom:6px">` + (a.users.length
+      ? `<table style="width:100%;border-collapse:collapse"><tr><th style="${left(th)};white-space:normal">Mobile</th>${['Last opened', 'Days used (of 7)', 'Bills saved', 'PDFs'].map(x => `<th style="${th};white-space:normal">${x}</th>`).join('')}</tr>` +
+        a.users.map(u => `<tr><td style="${left(top)}"><a href="tel:${esc(u.phone)}" style="color:inherit">${esc(String(u.phone).replace(/^\+91/, ''))}</a><div style="font-size:11px;font-weight:700;color:${u.active ? '#15803d' : '#9ca3af'}">● ${u.active ? 'Active' : 'Inactive'}</div><div style="font-size:11px;color:#6b7280">since ${short(u.first)}</div></td><td style="${top}">${when(u.last)}</td><td style="${top}">${u.days}</td><td style="${top}">${u.bills}</td><td style="${top}">${u.pdfs}</td></tr>`).join('') + '</table>'
+      : '<div style="font-size:13px;color:#9ca3af">No verified user has opened the installed app yet.</div>') + '</div>';
+    return h + '<div style="font-size:12px;color:#6b7280;margin-bottom:12px">"No mobile" = phones using the app without a verified number. App use counts from 30 Dec 2026.</div>';
+  }
+
   function render(d) {
     const rows = d.rows, other = d.other, total = k => Object.values(rows).reduce((n, r) => n + r[k], 0) + (other[k] || 0);
     const traffic = k => d.trafficError && k !== 'signups';
@@ -5246,6 +5265,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
         line('English', en) + line('Hindi', hi) + line('Total', sum, true) + '</table><div style="margin-top:10px;background:#F1ECFE;border-radius:9px;padding:9px 11px;font-size:13px">PDF downloads without a mobile<br><b>English ' + (d.trafficError ? '—' : en.pdfs || 0) + ' · Hindi ' + (d.trafficError ? '—' : hi.pdfs || 0) + '</b></div></div>';
     }).join('');
     const from = s => { const p = PAGES.find(x => s.indexOf(x[0] + '_') === 0); return p ? p[3] + ' · ' + s.slice(-2).toUpperCase() : 'Other'; };
+    h += appUsers(d);
     h += `<div style="${card}"><div style="font-weight:800;font-size:15px;margin-bottom:6px">Latest sign-ups</div>` + (d.signups.length
       ? `<table style="width:100%;border-collapse:collapse"><tr><th style="${left(th)}">Mobile</th><th style="${th}">Came from</th><th style="${th};white-space:normal">Bills saved</th><th style="${th}">PDFs</th><th style="${th}">Date</th></tr>` +
         d.signups.map(s => `<tr><td style="${left(td)};white-space:nowrap"><a href="tel:${esc(s.phone)}" style="color:inherit">${esc(String(s.phone).replace(/^\+91/, ''))}</a></td><td style="${td}">${esc(from(s.source))}</td><td style="${td}">${s.bills == null ? '—' : s.bills}</td><td style="${td}">${s.pdfs || 0}</td><td style="${td};white-space:nowrap">${new Date(s.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}</td></tr>`).join('') + '</table>'
