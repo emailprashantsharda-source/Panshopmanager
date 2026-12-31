@@ -5188,13 +5188,13 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
     ['gen', 'GST invoice generator', '/tools/gst-invoice-generator', 'Generator'],
     ['free', 'Free invoice generator', '/free-tools/invoice-generator', 'Free generator']
   ];
-  const COLS = [['visitors', 'Visitors'], ['taps', 'Install taps'], ['installs', 'Installs'], ['signups', 'Sign-ups']];
+  const COLS = [['visitors', 'Visitors'], ['taps', 'Install taps'], ['installs', 'Installs'], ['opened', 'Opened'], ['signups', 'Sign-ups']];
   let range = '7d', asked = 0, loaded = false;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const card = 'background:#fff;border:1px solid #edece7;border-radius:14px;padding:14px;margin-bottom:12px;overflow-x:auto';
-  const th = 'text-align:right;font-size:12px;color:#6b7280;padding:4px 0 6px 6px;border-bottom:1px solid #f0efe9;text-transform:none;letter-spacing:0;background:none';
-  const td = 'text-align:right;font-size:14px;padding:9px 0 9px 6px;border-bottom:1px solid #f6f5f1';
-  const left = s => s.replace('text-align:right', 'text-align:left').replace('6px 6px', '6px 0').replace('9px 6px', '9px 0');
+  const th = 'text-align:right;font-size:11px;color:#6b7280;padding:4px 0 6px 3px;border-bottom:1px solid #f0efe9;text-transform:none;letter-spacing:0;background:none';
+  const td = 'text-align:right;font-size:13px;padding:9px 0 9px 3px;border-bottom:1px solid #f6f5f1';
+  const left = s => s.replace('text-align:right', 'text-align:left').replace('6px 3px', '6px 0').replace('9px 3px', '9px 0');
   const el = id => document.getElementById(id);
 
   function paintRange() {
@@ -5273,7 +5273,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
   function render(d) {
     const rows = d.rows, other = d.other, total = k => Object.values(rows).reduce((n, r) => n + r[k], 0) + (other[k] || 0);
     const traffic = k => d.trafficError && k !== 'signups';
-    const num = (r, k) => traffic(k) ? '—' : r[k];
+    const num = (r, k) => traffic(k) ? '—' : r[k] || 0;
     let h = d.trafficError ? `<div style="${card};background:#FEF9C3;border-color:#FDE68A;font-size:13px">${esc(d.trafficError)} Sign-ups below are correct.</div>` : '';
     h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px">' +
       [['visitors', 'Visitors'], ['taps', 'Install taps'], ['installs', 'App installs'], ['signups', 'Sign-ups']].map(c =>
@@ -5295,6 +5295,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
       : '<div style="font-size:13px;color:#9ca3af">No sign-ups in this period.</div>') + '</div>';
     const notes = [];
     if (!d.trafficError && other.iosOpens) notes.push(other.iosOpens + ' first open(s) from an iPhone Home Screen (iPhones do not report installs, so these are not in the totals).');
+    if (!d.trafficError) notes.push('"Opened" counts each phone once, the first time it opens the app (from 31 Dec 2026).' + (other.opened ? ' ' + other.opened + ' more came from iPhones or other pages.' : ''));
     if (!d.trafficError && other.installs) notes.push(other.installs + ' install(s) from visitors who did not come through these pages.');
     if (!d.trafficError && other.pdfs) notes.push(other.pdfs + ' PDF download(s) without a mobile from visitors who did not come through these pages.');
     if (other.signups) notes.push(other.signups + ' sign-up(s) from visitors who did not come through these pages.');
