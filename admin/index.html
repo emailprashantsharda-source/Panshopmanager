@@ -5257,15 +5257,17 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
     const short = iso => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
     const now = Date.now();
     const when = iso => day(iso) === day(now) ? 'Today' : day(iso) === day(now - 86400000) ? 'Yesterday' : short(iso);
-    const box = (k, v) => `<div style="${card};margin:0;padding:12px"><div style="font-size:12px;color:#6b7280">${k}</div><div style="font-size:23px;font-weight:800">${v}</div></div>`;
+    const box = (k, v, note) => `<div style="${card};margin:0;padding:12px"><div style="font-size:12px;color:#6b7280">${k}</div><div style="font-size:23px;font-weight:800">${v}</div><div style="font-size:11px;color:#6b7280">${note}</div></div>`;
+    // Everyone who opened the app counts as active; phones without a mobile are only a number from Google Analytics.
+    const anon = d.trafficError ? null : d.anonApps || 0;
     const top = td + ';vertical-align:top';
     let h = '<div style="font-weight:800;font-size:16px;margin:4px 0 2px">📱 App users</div><div style="font-size:12px;color:#6b7280;margin-bottom:8px">Active = opened the installed app in the last 7 days</div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">' + box('Active', a.active) + box('Inactive', a.inactive) + box('No mobile', d.trafficError ? '—' : d.anonApps || 0) + '</div>';
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">' + box('Active', a.active + (anon || 0), `${a.active} with mobile · ${anon === null ? '—' : anon} without`) + box('Inactive', a.inactive, 'with mobile only') + '</div>';
     h += `<div style="${card};margin-bottom:6px">` + (a.users.length
       ? `<table style="width:100%;border-collapse:collapse"><tr><th style="${left(th)};white-space:normal">Mobile</th>${['Last opened', 'Days used (of 7)', 'Bills saved', 'PDFs'].map(x => `<th style="${th};white-space:normal">${x}</th>`).join('')}</tr>` +
         a.users.map(u => `<tr><td style="${left(top)}"><a href="tel:${esc(u.phone)}" style="color:inherit">${esc(String(u.phone).replace(/^\+91/, ''))}</a>${paidTag(d, u.phone)}<div style="font-size:11px;font-weight:700;color:${u.active ? '#15803d' : '#9ca3af'}">● ${u.active ? 'Active' : 'Inactive'}</div><div style="font-size:11px;color:#6b7280">since ${short(u.first)}</div></td><td style="${top}">${when(u.last)}</td><td style="${top}">${u.days}</td><td style="${top}">${u.bills}</td><td style="${top}">${u.pdfs}</td></tr>`).join('') + '</table>'
       : '<div style="font-size:13px;color:#9ca3af">No verified user has opened the installed app yet.</div>') + '</div>';
-    return h + '<div style="font-size:12px;color:#6b7280;margin-bottom:12px">"No mobile" = phones using the app without a verified number. App use counts from 30 Dec 2026.</div>';
+    return h + '<div style="font-size:12px;color:#6b7280;margin-bottom:12px">"Without" = phones using the app without a verified number; they are not listed below. App use counts from 30 Dec 2026.</div>';
   }
 
   function render(d) {
