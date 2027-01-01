@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "web": "esbuild src/test.js --bundle --format=esm --outfile=www/test.js"
+    "web": "node build-web.mjs"
   },
   "dependencies": {
     "@capacitor-firebase/app-check": "^9.0.0",
