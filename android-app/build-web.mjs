@@ -32,5 +32,7 @@ if (html.includes('gstatic.com/firebasejs')) throw new Error('a Firebase CDN imp
 html = html.replaceAll('https://app.hisaabnow.com/install.html', 'https://play.google.com/store/apps/details?id=com.hisaabnow.pos');
 const staff = 'www/staff360/staff360.js';
 writeFileSync(staff, readFileSync(staff, 'utf8').replaceAll('https://app.hisaabnow.com/?go=staff', 'https://play.google.com/store/apps/details?id=com.hisaabnow.pos'));
+// A long message wraps to several lines and was only partly slid off screen when dismissed.
+edit('hide dismissed messages', /<\/head>/, '<style>.toast{width:max-content;max-width:92vw}.toast:not(.show){opacity:0!important;visibility:hidden!important;pointer-events:none}</style></head>');
 writeFileSync('www/index.html', html);
 console.log('www built');
