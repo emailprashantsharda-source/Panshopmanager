@@ -3,6 +3,15 @@
   "appName": "HisaabNow",
   "webDir": "www",
   "plugins": {
-    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["phone"] }
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "phone"
+      ]
+    },
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "LIGHT"
+    }
   }
 }
