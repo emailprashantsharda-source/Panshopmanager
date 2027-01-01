@@ -46,5 +46,15 @@ edit('no day countdown in the side menu', /if\(!strip\)return;var daysLeft=7;/g,
 edit('no trial countdown banner', /function getTrialEndMs\(\)\{/g, 'function getTrialEndMs(){return 0;');
 edit('say why a purchase was refused', /err\("verifyPlayPurchase returned failure:",data\);/g,
   'err("verifyPlayPurchase returned failure:",data);if(data&&data.reason==="already_used")setTimeout(function(){try{App.toast(data.message)}catch(e){}},800);');
+// The app has its own "bill saved" screen, with print and WhatsApp, in place of opening WhatsApp by itself.
+edit('bill saved screen', /if\(custLink\.cph\)\{const cleanPhone=custLink\.cph\.replace\(\/\\D\/g,""\)\.slice\(-10\);if\(cleanPhone\.length===10\)\{if\(window\.HNRoyalBill&&HNRoyalBill\.offerSend\)\{HNRoyalBill\.offerSend\(savedBill\)\}else\{window\.open\(this\.waUrlForBill\(savedBill\),"_blank"\)\}\}\}/g,
+  'if(window.HNAppUI)window.HNAppUI.billSaved(savedBill);');
+edit('no false WhatsApp note', /const toastMsg=custLink\.cph\?/g, 'const toastMsg=!window.HNAppUI&&custLink.cph?');
+// Camera scanning and printer screens, after everything they build on.
+buildSync({ entryPoints: ['src/app-ui.js'], bundle: true, minify: true, format: 'iife', outfile: 'www/app-ui.js' });
+cpSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm', 'www/zxing_reader.wasm');
+const end = html.lastIndexOf('</body>');
+if (end < 0) throw new Error('no </body>');
+html = html.slice(0, end) + '<script src="./app-ui.js"></script>' + html.slice(end);
 writeFileSync('www/index.html', html);
 console.log('www built');
