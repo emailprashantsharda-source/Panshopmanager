@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "com.hisaabnow.pos"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 18
-        versionName "2.1.1-beta"
+        versionCode 19
+        versionName "2.2.0-beta"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

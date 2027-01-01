@@ -4,10 +4,10 @@ import * as authMod from 'firebase/auth';
 import * as fsMod from 'firebase/firestore';
 import * as fnMod from 'firebase/functions';
 import * as acMod from 'firebase/app-check';
-import * as msgMod from 'firebase/messaging';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { FirebaseAppCheck } from '@capacitor-firebase/app-check';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
+import { messaging } from './device.js';
 import services from '../android/app/google-services.json';
 
 const android = services.client.find((c) => c.client_info.android_client_info.package_name === 'com.hisaabnow.pos');
@@ -125,6 +125,6 @@ window.HNNative = {
     firestore: fsMod,
     functions: fnMod,
     'app-check': { ...acMod, ReCaptchaV3Provider: PlayIntegrityProvider },
-    messaging: msgMod,
+    messaging,
   },
 };

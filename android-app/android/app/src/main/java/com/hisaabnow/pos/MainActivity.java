@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(HNDevicePlugin.class);
         super.onCreate(savedInstanceState);
         // Keep the screens between the status bar and the navigation buttons (and above the keyboard),
         // the way they were laid out for the web.
