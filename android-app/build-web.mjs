@@ -44,5 +44,7 @@ edit('More screen shows bills', /status=days<=0\?T\("more\.trialEndsToday","Tria
   'status=T("more.freeTrial","Free trial")+" · "+this._freeBillsLeft()+" "+T("more.bills","bills")+" "+T("more.left","left");cls=this._freeBillsLeft()<=3?"warn":"";');
 edit('no day countdown in the side menu', /if\(!strip\)return;var daysLeft=7;/g, 'return;var daysLeft=7;');
 edit('no trial countdown banner', /function getTrialEndMs\(\)\{/g, 'function getTrialEndMs(){return 0;');
+edit('say why a purchase was refused', /err\("verifyPlayPurchase returned failure:",data\);/g,
+  'err("verifyPlayPurchase returned failure:",data);if(data&&data.reason==="already_used")setTimeout(function(){try{App.toast(data.message)}catch(e){}},800);');
 writeFileSync('www/index.html', html);
 console.log('www built');
