@@ -34,5 +34,15 @@ const staff = 'www/staff360/staff360.js';
 writeFileSync(staff, readFileSync(staff, 'utf8').replaceAll('https://app.hisaabnow.com/?go=staff', 'https://play.google.com/store/apps/details?id=com.hisaabnow.pos'));
 // A long message wraps to several lines and was only partly slid off screen when dismissed.
 edit('hide dismissed messages', /<\/head>/, '<style>.toast{width:max-content;max-width:92vw}.toast:not(.show){opacity:0!important;visibility:hidden!important;pointer-events:none}</style></head>');
+// Free plan = 20 bills, no time limit (app only for now).
+edit('free until bills are used', /if\(state\.trialStartMs\)\{var elapsedDays=\(now-state\.trialStartMs\)\/\(1e3\*60\*60\*24\);if\(elapsedDays<TRIAL_DAYS\)\{state\.tier="trial"\}else\{state\.tier="trial-expired"\}_save\(\);return\}state\.tier="trial"\}/g,
+  'state.tier=window.App&&App._freeBillsUsed&&App._freeBillsUsed()>=App._FREE_BILLS?"trial-expired":"trial";_save()}');
+// 99 = "no end date", so day-based warnings and locks never trigger on the free plan.
+edit('no trial days left count', /if\(state\.trialStartMs&&state\.tier==="trial"\)\{var elapsed=\(now-state\.trialStartMs\)\/\(1e3\*60\*60\*24\);var remaining=Math\.ceil\(TRIAL_DAYS-elapsed\);return Math\.max\(0,Math\.min\(TRIAL_DAYS,remaining\)\)\}/g,
+  'if(state.tier==="trial"){return 99}');
+edit('More screen shows bills', /status=days<=0\?T\("more\.trialEndsToday","Trial ends today"\):T\("more\.trialWord","Trial"\)\+" · "\+days\+" "\+dW\+" "\+T\("more\.left","left"\);/g,
+  'status=T("more.freeTrial","Free trial")+" · "+this._freeBillsLeft()+" "+T("more.bills","bills")+" "+T("more.left","left");cls=this._freeBillsLeft()<=3?"warn":"";');
+edit('no day countdown in the side menu', /if\(!strip\)return;var daysLeft=7;/g, 'return;var daysLeft=7;');
+edit('no trial countdown banner', /function getTrialEndMs\(\)\{/g, 'function getTrialEndMs(){return 0;');
 writeFileSync('www/index.html', html);
 console.log('www built');
