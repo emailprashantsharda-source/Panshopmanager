@@ -7,19 +7,28 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { FirebaseAppCheck } from '@capacitor-firebase/app-check';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { NativePurchases, PURCHASE_TYPE } from '@capgo/native-purchases';
+import services from '../android/app/google-services.json';
 
+// Use the Android app's own config: the website's API key only accepts the website's addresses,
+// and App Check tokens here are issued for the Android app.
+const android = services.client.find((c) => c.client_info.android_client_info.package_name === 'com.hisaabnow.pos');
 const app = initializeApp({
-  apiKey: 'AIzaSyB8v9gYxCg4qBfLl2J08D9TeUVygKVAqC8',
+  apiKey: android.api_key[0].current_key,
   authDomain: 'panshopmanager.firebaseapp.com',
-  projectId: 'panshopmanager',
-  storageBucket: 'panshopmanager.firebasestorage.app',
-  messagingSenderId: '448042777087',
-  appId: '1:448042777087:web:9b4c4a0bd4dbc425bccfca',
+  projectId: services.project_info.project_id,
+  storageBucket: services.project_info.storage_bucket,
+  messagingSenderId: services.project_info.project_number,
+  appId: android.client_info.mobilesdk_app_id,
 });
 
 const $ = (id) => document.getElementById(id);
 const log = (m) => { $('log').textContent += m + '\n'; };
-const fail = (where, e) => log(where + ' failed: ' + ((e && (e.code || e.message)) || e));
+const fail = (where, e) => {
+  log(where + ' failed: ' + ((e && (e.code || e.message)) || e));
+  if (e && e.code && e.message) log('Detail: ' + e.message);
+  const server = e && e.customData && e.customData.serverResponse;
+  if (server) log('Server: ' + JSON.stringify(server));
+};
 
 const appCheckReady = FirebaseAppCheck.initialize().then(() => {
   initializeAppCheck(app, {
@@ -32,12 +41,16 @@ const appCheckReady = FirebaseAppCheck.initialize().then(() => {
     isTokenAutoRefreshEnabled: true,
   });
 });
-appCheckReady.catch((e) => fail('App check', e));
+appCheckReady
+  .then(() => FirebaseAppCheck.getToken())
+  .then(() => log('App check OK.'))
+  .catch((e) => fail('App check', e));
 
 const auth = initializeAuth(app, { persistence: indexedDBLocalPersistence });
 let verificationId = null;
 
 async function finishLogin(code) {
+  await appCheckReady;
   await signInWithCredential(auth, PhoneAuthProvider.credential(verificationId, code));
   log('Logged in.');
 }
