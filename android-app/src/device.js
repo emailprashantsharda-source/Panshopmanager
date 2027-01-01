@@ -138,6 +138,23 @@ FirebaseMessaging.checkPermissions()
   .catch(() => {});
 if (navigator.serviceWorker) navigator.serviceWorker.register = async () => ({ active: true });
 
+// Ask once, right after the first sign-in, and switch the daily summary on if allowed.
+// A user who has already chosen on or off in Settings is left alone.
+const ASKED = 'hn_app_notif_asked';
+const askTimer = setInterval(async () => {
+  try {
+    if (localStorage.getItem(ASKED) || localStorage.getItem('hn_notifications_enabled') !== null) return clearInterval(askTimer);
+    if (!(window.kfAuth && window.kfAuth.currentUser && window.kfRequestFCMToken)) return;
+    clearInterval(askTimer);
+    const res = await window.kfRequestFCMToken();
+    // Any other failure (no network, say) is tried again on the next launch.
+    if (res && (res.ok || res.reason === 'denied')) localStorage.setItem(ASKED, '1');
+    if (window.App && window.App._renderNotificationsToggle) window.App._renderNotificationsToggle();
+  } catch (e) {
+    console.warn('[app] notification prompt failed', e);
+  }
+}, 2000);
+
 export const messaging = {
   getMessaging: () => ({}),
   getToken: async () => (await FirebaseMessaging.getToken()).token,
