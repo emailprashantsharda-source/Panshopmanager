@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HisaabNow</string>
+    <string name="title_activity_main">HisaabNow</string>
+    <string name="package_name">com.hisaabnow.pos</string>
+    <string name="custom_url_scheme">com.hisaabnow.pos</string>
+</resources>

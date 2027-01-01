@@ -1,0 +1,8 @@
+{
+  "appId": "com.hisaabnow.pos",
+  "appName": "HisaabNow",
+  "webDir": "www",
+  "plugins": {
+    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["phone"] }
+  }
+}
