@@ -204,6 +204,9 @@
     if (shop && p === 'basic') return 'Your HisaabNow staff list';
     return 'Up to ' + m + ' staff' + (shop ? ' with phone login' : '');
   }
+  function inPlayApp() {
+    try { return !!((window.parent.hnIsPlayApp && window.parent.hnIsPlayApp()) || sessionStorage.getItem('hn_play_app') === '1'); } catch (e) { return false; }
+  }
   U.views.plans = function () {
     var e = St.extra.ent || {}, running = St.live && (e.status === 'active' || e.status === 'grace');
     var h = U.pageHead('Subscription', St.live ? U.planUntil() : 'Choose the plan that fits your team. You can change plans any time; your data stays.');
@@ -224,13 +227,13 @@
         '<ul>' + PLAN_FEATURES[p].map(function (f) { return '<li>' + ic('check') + f + '</li>'; }).join('') + '</ul>' +
         '<div class="plan-act">' + act + '</div></section>';
     }).join('') + '</div><p class="muted small" style="margin-top:12px">' +
-      (St.live ? 'Pay by UPI, card or net banking through PayU. Plans don’t renew on their own. Your staff and attendance are kept if a plan ends. Taxes as applicable. Questions? <a href="' + WA + encodeURIComponent('Hi, I have a question about Staff360 plans') + '" target="_blank" rel="noopener">WhatsApp us</a>.'
+      (St.live ? (inPlayApp() ? 'Paid through Google Play. Plans renew automatically until you cancel in the Play Store.' : 'Pay by UPI, card or net banking through PayU. Plans don’t renew on their own.') + ' Your staff and attendance are kept if a plan ends. Taxes as applicable. Questions? <a href="' + WA + encodeURIComponent('Hi, I have a question about Staff360 plans') + '" target="_blank" rel="noopener">WhatsApp us</a>.'
         : 'Payments aren’t taken in this preview.') + '</p>';
     return h;
   };
   U.actions.buy = function (p) {
     var plan = p[0], x = St.price(plan), b = document.querySelector('[data-a="buy:' + plan + '"]');
-    if (b) { b.disabled = true; b.textContent = 'Opening PayU…'; }
+    if (b) { b.disabled = true; b.textContent = inPlayApp() ? 'Opening Google Play…' : 'Opening PayU…'; }
     St.backend().checkout(plan).catch(function (e) {
       if (b) { b.disabled = false; b.textContent = 'Pay ₹' + x.price.toLocaleString('en-IN'); }
       U.toast(e.userMessage || 'Couldn’t open the payment page. Please try again.');

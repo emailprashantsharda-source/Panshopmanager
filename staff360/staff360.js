@@ -956,10 +956,15 @@
   function buy(p) {
     track('staff360_upgrade_started', { plan: p });
     var box = $('s360-buymsg');
-    // Google Play policy: no PayU checkout inside the Play Store app.
+    // The Play Store app sells through Google Play; the website keeps PayU.
     if (window.hnIsPlayApp && window.hnIsPlayApp()) {
-      if (box) box.innerHTML = '<div class="s360-warn">Staff360 upgrades aren’t available in the Android app.</div>';
-      else toast('Staff360 upgrades aren’t available in the Android app.');
+      var shop = activeShop();
+      if (!window.PlayBilling || !shop) { toast('Google Play billing isn’t available.'); return; }
+      window.PlayBilling.buyStaff360(p, shop.shopId).then(function (r) {
+        if (r.ok) { toast('Staff360 plan activated'); setTimeout(function () { location.reload(); }, 1200); }
+        else if (box) box.innerHTML = '<div class="s360-warn">' + esc(r.message) + '</div>';
+        else toast(r.message);
+      });
       return;
     }
     if (box) box.innerHTML = '<div class="s360-card" aria-busy="true">Checking payment options…</div>';
