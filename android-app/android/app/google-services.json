@@ -1,0 +1,71 @@
+{
+  "project_info": {
+    "project_number": "448042777087",
+    "project_id": "panshopmanager",
+    "storage_bucket": "panshopmanager.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:448042777087:android:6c22363fab8a00b0bccfca",
+        "android_client_info": {
+          "package_name": "com.hisaabnow.pos"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "448042777087-5dd31pn8iq5voeo70rm2e3coq09h79tj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.hisaabnow.pos",
+            "certificate_hash": "4c06755ede7674c20486416dd85d6c858f0b73ee"
+          }
+        },
+        {
+          "client_id": "448042777087-cjac3r81ekmntqsfd5q1afflr4k8qj6b.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.hisaabnow.pos",
+            "certificate_hash": "601fb8aba6b28a452e6fbb40f45e16a8d229b276"
+          }
+        },
+        {
+          "client_id": "448042777087-sn231j1hr1b1not7g61slmm4kvf3d2ou.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.hisaabnow.pos",
+            "certificate_hash": "73300818ee31b2437ea9250109d6cf547a4cf881"
+          }
+        },
+        {
+          "client_id": "448042777087-t1scu2e01ufc0oth3gjtdf76nc2rgef8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.hisaabnow.pos",
+            "certificate_hash": "6a37e7a6413895cb23a4f282646629cd3378fa8c"
+          }
+        },
+        {
+          "client_id": "448042777087-t8m78qtu9pde6mli19mjtco8nd7rqr4o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCf3jz4BtvmTIEy3mxGuvg28vucgBNIELU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "448042777087-aa3sm1p3hcfc3s54nlcb9judvefonncu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
