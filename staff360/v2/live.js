@@ -158,12 +158,20 @@
   }
   function onShift(id) { return St.staff({ all: true }).filter(function (p) { return p.shift === id; }).map(function (p) { return p.id; }); }
 
-  // Pay with PayU (HisaabNow's payuCreateOrder). The server sets the price; we only post its form.
+  // Website: pay with PayU (HisaabNow's payuCreateOrder). The server sets the price; we only post its form.
+  function inPlayApp() {
+    try { return !!((window.parent.hnIsPlayApp && window.parent.hnIsPlayApp()) || sessionStorage.getItem('hn_play_app') === '1'); } catch (e) { return false; }
+  }
   function checkout(planId) {
-    // Google Play policy: no PayU checkout inside the Play Store app.
-    var play = false;
-    try { play = (window.parent.hnIsPlayApp && window.parent.hnIsPlayApp()) || sessionStorage.getItem('hn_play_app') === '1'; } catch (e) {}
-    if (play) return Promise.reject({ userMessage: 'Staff360 upgrades aren’t available in the Android app.' });
+    // The Play Store app sells through Google Play; the website keeps PayU.
+    if (inPlayApp()) {
+      var PB = window.parent && window.parent.PlayBilling;
+      if (!PB) return Promise.reject({ userMessage: 'Open Staff360 from the HisaabNow home screen to buy a plan.' });
+      return PB.buyStaff360(planId, O.tenant.id).then(function (r) {
+        if (!r.ok) return Promise.reject({ userMessage: r.message });
+        location.reload();
+      });
+    }
     return call('payuCreateOrder', { product: 'staff360', tier: planId, from: window.S360_BACK ? 'app' : 'site' }).then(function (r) {
       var f = document.createElement('form');
       f.method = 'POST'; f.action = r.paymentUrl; f.target = '_top'; f.style.display = 'none';
