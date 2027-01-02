@@ -83,6 +83,7 @@
   function close() { var el = document.getElementById('rx-ov'); if (el) el.remove(); }
   function open() {
     close();
+    if (!ready()) return;
     tab = 'Overview';
     var el = document.createElement('div');
     el.id = 'rx-ov';
@@ -126,6 +127,7 @@
 
   /* Only for a shop that has finished signing in and setup. */
   function ready() {
+    if (!window.hnIsSalon || !window.hnIsSalon()) return false; // salon shops only
     var shop = null;
     try { shop = window.MShop && MShop.getActive && MShop.getActive(); } catch (e) {}
     return !!shop && !['login-screen', 'pg-onboarding', 'hnd-onb'].some(function (id) {
