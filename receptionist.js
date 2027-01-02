@@ -520,7 +520,7 @@
     var p = b.plan;
     var STATE = { new: ['rx-pill', 'Not started'], trial: ['rx-pill rx-wait', 'Free trial'], active: ['rx-pill rx-ai', 'Active'], due: ['rx-pill rx-wait', 'Payment due'], paused: ['rx-pill rx-need', 'Paused'] }[b.state];
     var width = Math.min(100, Math.round(b.used * 100 / p.fairUse));
-    return '<h2>Your plan</h2>' +
+    return '<h2 id="rx-plan">Your plan</h2>' +
       card('<div class="rx-row"><b>AI Receptionist</b><span class="' + STATE[0] + '">' + STATE[1] + '</span></div><p>' + inr(p.monthly) + ' a month' +
         (b.setupPaid ? '' : ' + ' + inr(p.setup) + ' setup once') + '</p>' + (b.paidUntil ? '<p>Paid until ' + esc(date(b.paidUntil)) + '</p>' : '')) +
       card('<b>Replies this month</b><p><span class="rx-num">' + b.used.toLocaleString('en-IN') + '</span> of ' + p.fairUse.toLocaleString('en-IN') + '</p>' +
@@ -538,6 +538,15 @@
       '</p><p>Plan paid until ' + esc(date(x.paidUntil)) + '</p>');
   }
 
+  /* Replies used this month, so the owner sees it without opening Settings. */
+  function usageCard() {
+    var b = wa.billing, p = b.plan, over = b.used > p.fairUse;
+    var note = over ? 'You are over fair use. The bot keeps replying and we will get in touch.' : b.paidUntil ? 'Paid until ' + esc(date(b.paidUntil)) : '';
+    return '<div class="rx-card' + (over ? ' rx-full-use' : '') + '"><div class="rx-row"><b>Replies this month</b><button type="button" class="rx-link" data-act="seePlan">See plan</button></div>' +
+      '<p><span class="rx-num">' + b.used.toLocaleString('en-IN') + '</span> of ' + p.fairUse.toLocaleString('en-IN') + '</p>' +
+      '<div class="rx-meter"><div style="width:' + Math.min(100, Math.round(b.used * 100 / p.fairUse)) + '%"></div></div>' + (note ? '<p>' + note + '</p>' : '') + '</div>';
+  }
+
   /* The top of Overview: where this salon is on its way to a paid plan. */
   function home() {
     if (wa.state === 'idle' || wa.shopId !== (shopRec() || {}).shopId) load();
@@ -547,7 +556,7 @@
     if (b.state === 'new' && !c) return note + (wa.started ? problem(wa.error) + setupSteps() : planScreen());
     if (b.state === 'paused') return note + ended();
     var top = note + (b.state === 'trial' ? trialBanner() : dueBanner()) + problem(wa.error);
-    return top + (c && c.live ? overview() : setupSteps());
+    return top + (c && c.live ? usageCard() + overview() : setupSteps());
   }
 
   /* Wide screens show the list, the chat and the customer side by side. */
@@ -686,6 +695,7 @@
   function act(name, v) {
     if (name === 'reload') { load(); return render(); }
     if (name === 'pay') return pay();
+    if (name === 'seePlan') { tab = 'Settings'; render(); var plan = document.getElementById('rx-plan'); if (plan) plan.scrollIntoView(); return; }
     if (name === 'startSetup') { wa.started = true; return render(); }
     if (name === 'setupConnect') { if (!wa.signup || !wa.signup.configId) return; tab = 'Settings'; wa.step = 'choose'; wa.error = ''; loadSdk(); return render(); }
     if (name === 'setupTest') { tab = 'Settings'; return render(); }
@@ -850,6 +860,7 @@
       '#rx-ov button.rx-dark{display:block;width:100%;background:#111;color:#fff;min-height:48px;margin-top:8px;font-size:15px}' +
       '#rx-ov .rx-price{font-size:34px;font-weight:700}#rx-ov .rx-note-box{background:#fff1c9;color:#5a4400;border-radius:14px;padding:12px}#rx-ov .rx-note-box p{color:#5a4400}' +
       '#rx-ov .rx-card.rx-now{border:2px solid #111}' +
+      '#rx-ov .rx-card.rx-full-use .rx-num{color:#9b1c12}#rx-ov .rx-card.rx-full-use .rx-meter div{background:#9b1c12}' +
       '#rx-ov .rx-meter{height:10px;border-radius:6px;background:#efe8d6;margin-top:8px;overflow:hidden}#rx-ov .rx-meter div{height:10px;background:#111}' +
       '#rx-ov.rx-full .rx-wrap{min-height:100%;box-sizing:border-box}#rx-ov.rx-full .rx-body{flex:1}#rx-ov.rx-full .rx-bar{margin-top:auto}';
     document.head.appendChild(css);
