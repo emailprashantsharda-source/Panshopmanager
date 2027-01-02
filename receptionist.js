@@ -122,11 +122,12 @@
   }
 
   /* ── Chats and knowledge ──────────────────────────────────────────── */
-  var ib, kn;
+  var ib, kn, au;
   function reset() {
     var id = (shopRec() || {}).shopId;
     ib = { shopId: id, chats: null, filter: 'all', phone: null, thread: null, draft: '', error: '', busy: false, loading: false };
     kn = { shopId: id, data: null, edit: null, error: '', busy: false, loading: false };
+    au = { shopId: id, data: null, error: '', busy: false, loading: false };
   }
   function typing() { var el = document.activeElement; return !!el && el.id === 'rx-msg'; }
   function refresh() {
@@ -184,6 +185,41 @@
       function (e) { box.busy = false; if (box !== kn) return; box.error = e.message || 'Please try again.'; render(); });
   }
 
+  /* ── Reminders ────────────────────────────────────────────────────── */
+  function autoCall(action, extra) {
+    var box = au;
+    if (box.busy || box.loading) return;
+    box[action === 'reminders' ? 'loading' : 'busy'] = true; box.error = '';
+    var done = function () { box.loading = false; box.busy = false; };
+    call(action, extra).then(function (r) { done(); if (box !== au) return; box.data = r; render(); },
+      function (e) { done(); if (box !== au) return; box.error = e.message || 'Please try again.'; render(); });
+    if (action !== 'reminders') render();
+  }
+  function toggle(key, label, on) {
+    return '<button type="button" class="rx-row rx-toggle" role="switch" aria-checked="' + on + '" data-act="remToggle" data-v="' + key + '"' +
+      (au.busy ? ' disabled' : '') + '><span>' + label + '</span><i class="rx-sw' + (on ? ' on' : '') + '" aria-hidden="true"></i></button>';
+  }
+  function automations() {
+    var d = au.data;
+    if (!d) {
+      return au.error ? card('<b>Could not load reminders</b>' + problem(au.error) + link('remReload', 'Try again')) : card('<p>Loading…</p>');
+    }
+    var state = { NOT_SUBMITTED: ['Not sent to Meta yet', 'rx-need'], PENDING: ['Waiting for Meta approval', 'rx-wait'],
+      APPROVED: ['Approved by Meta', 'rx-ai'], REJECTED: ['Rejected by Meta', 'rx-need'] }[d.status] || ['Meta status: ' + d.status.toLowerCase(), 'rx-need'];
+    var next = !d.connected ? '<p>Connect your WhatsApp number in Settings first.</p>'
+      : d.status === 'APPROVED' ? ''
+      : '<p>Reminders start only after Meta approves this message.</p>' +
+        (d.status === 'NOT_SUBMITTED' ? '<button type="button" class="rx-gold" data-act="remSubmit"' + (au.busy ? ' disabled' : '') + '>' +
+          (au.busy ? 'Sending…' : 'Send to Meta for approval') + '</button>' : link('remReload', 'Check again'));
+    return card(toggle('day', 'Day before, 6 PM', d.day) + toggle('soon', '2 hours before', d.soon)) +
+      card('<b>Message</b><div class="rx-quote">Reminder from [Salon name]: your [service] is on [date] at [time].</div>' +
+        '<div><span class="rx-pill ' + state[1] + '">' + esc(state[0]) + '</span></div>' + (d.reason ? '<p>Reason: ' + esc(d.reason) + '</p>' : '') + next) +
+      problem(au.error) +
+      card('<b>Before reminders can be sent</b><p>Add a payment method with Meta. Meta charges you for each reminder.</p>' +
+        '<a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noopener">Add payment method</a>') +
+      '<p class="rx-note">Reminders go to customers who booked on WhatsApp. Customers who reply STOP get no more.</p>';
+  }
+
   function when(ms) {
     if (!ms) return '';
     var d = new Date(ms);
@@ -213,7 +249,7 @@
         return '<button type="button" class="rx-card rx-chat" data-act="openChat" data-v="' + esc(c.phone) + '"><span class="rx-row"><b>' + who(c) + '</b><span>' + when(c.at) +
           '</span></span><span class="rx-last">' + esc(c.lastText) + '</span>' + pill(c) + '</button>';
       }).join('') : empty(ib.filter === 'need' ? 'Nothing needs you' : 'No chats yet', 'Customer messages will show here.')) +
-      '<p class="rx-note">Customers who ask for a person, complain, or want to cancel or reschedule show as Needs you.</p>';
+      '<p class="rx-note">Customers who ask for a person, complain, or want to change a booking less than 2 hours before it show as Needs you.</p>';
   }
 
   function thread() {
@@ -278,6 +314,13 @@
     if (name === 'takeover' || name === 'giveBack') return chatAct(name);
     if (name === 'send') return ib.draft.trim() ? chatAct('send', { text: ib.draft }) : undefined;
     if (name === 'knReload') { loadKnowledge(); return render(); }
+    if (name === 'remReload') { autoCall('reminders'); return render(); }
+    if (name === 'remSubmit') return autoCall('submitReminder');
+    if (name === 'remToggle' && au.data) {
+      var want = { day: au.data.day, soon: au.data.soon };
+      want[v] = !want[v];
+      return autoCall('saveReminders', want);
+    }
     if (name === 'services') { close(); return window.App && App.nav && App.nav('catalog'); }
     var d = kn.data;
     if (name === 'knBack') { kn.edit = null; kn.error = ''; return render(); }
@@ -373,7 +416,10 @@
       if (!kn.data && !kn.error) loadKnowledge();
       return kn.edit ? editor() : knowledgeList();
     },
-    Automations: function () { return empty('Reminders and follow-ups', 'Not available yet.'); },
+    Automations: function () {
+      if (!au.data && !au.error) autoCall('reminders');
+      return automations();
+    },
     Analytics: function () { return empty('No data yet', 'Analytics use real conversations and bookings only.'); },
     Settings: function () {
       if (wa.state === 'idle' || wa.shopId !== (shopRec() || {}).shopId) load();
@@ -465,6 +511,11 @@
       '#rx-ov .rx-filters{display:flex;gap:8px}#rx-ov button.rx-filter{border:1px solid #d9d2c0;background:#fff;min-height:44px}#rx-ov button.rx-filter.on{background:#111;color:#fff}' +
       '#rx-ov button.rx-chat{display:flex;flex-direction:column;gap:4px;text-align:left;font-weight:400;font-size:14px;align-items:stretch}' +
       '#rx-ov .rx-last{color:#5c5648;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#rx-ov .rx-chat .rx-pill{align-self:flex-start}' +
+      '#rx-ov .rx-toggle{width:100%;min-height:44px;background:transparent;border:0;padding:0;font:inherit;font-weight:700;color:#111;text-align:left}' +
+      '#rx-ov .rx-sw{flex:none;width:46px;height:28px;border-radius:20px;background:#b9b3a4;display:flex;align-items:center;padding:0 3px;box-sizing:border-box}' +
+      '#rx-ov .rx-sw::after{content:"";width:22px;height:22px;border-radius:50%;background:#fff}#rx-ov .rx-sw.on{background:#0f6b3c;justify-content:flex-end}' +
+      '#rx-ov .rx-wait{background:#fff1c9;color:#6b5200}' +
+      '#rx-ov .rx-quote{background:#f1ecdd;border-radius:10px;padding:10px}' +
       '#rx-ov .rx-need{background:#fbe4e0;color:#8f1d12}#rx-ov .rx-ai{background:#e2f1e8;color:#0b5a32}#rx-ov .rx-you{background:#111;color:#fff}' +
       '#rx-ov button.rx-back{border:1px solid #d9d2c0;background:#fff;min-height:44px}' +
       '#rx-ov .rx-msgs{display:flex;flex-direction:column;gap:8px}#rx-ov .rx-msg{align-self:flex-start;max-width:80%;background:#fff;border:1px solid #ece5d3;border-radius:14px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}' +
