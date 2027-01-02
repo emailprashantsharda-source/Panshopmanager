@@ -801,11 +801,11 @@
     if (wa.state === 'idle' || wa.shopId !== (shopRec() || {}).shopId) load();
     var b = wa.billing, c = wa.connection;
     var note = returned && NOTICE[returned] ? '<div class="rx-note-box" role="status">' + NOTICE[returned] + '</div>' : '';
-    if (!b) return note + overview();
+    if (!b) return note + alertPrompt() + overview();
     if (b.state === 'new' && !c) return note + (wa.started ? problem(wa.error) + setupSteps() : planScreen());
     if (b.state === 'paused') return note + ended();
     var top = note + (b.state === 'trial' ? trialBanner() : dueBanner()) + problem(wa.error);
-    return top + (c && c.live ? usageCard() + overview() : setupSteps());
+    return top + alertPrompt() + (c && c.live ? usageCard() + overview() : setupSteps());
   }
 
   /* Wide screens show the list, the chat and the customer side by side. */
@@ -944,6 +944,11 @@
 
   function act(name, v) {
     if (name === 'reload') { load(); return render(); }
+    if (name === 'alertsOn') return turnAlertsOn();
+    if (name === 'alertsToggle') return alertCall('setAlerts', { on: al.on === false }, function (r) { al.on = r.on; });
+    if (name === 'alertsTest') return alertCall('testAlert', null, function () { al.note = 'Test alert sent.'; });
+    if (name === 'anDays') { an = { days: +v }; return render(); }
+    if (name === 'anReload') { an.error = ''; return render(); }
     if (name.indexOf('tpl') === 0) return tplAct(name, v);
     if (name === 'pay') return pay();
     if (name === 'seePlan') { tab = 'Settings'; render(); var plan = document.getElementById('rx-plan'); if (plan) plan.scrollIntoView(); return; }
@@ -964,6 +969,120 @@
     return inboxAct(name, v);
   }
 
+  /* ── Owner alerts: a free app notification when a chat needs a person. ── */
+  var ALERT_KEY = 'hn_rx_alerts';
+  var al = {};
+  function alertsHere() {
+    try { return !!window.Notification && Notification.permission === 'granted' && localStorage.getItem(ALERT_KEY) === '1'; }
+    catch (e) { return false; }
+  }
+  function alertsBlocked() { return !window.Notification || Notification.permission === 'denied'; }
+  var BLOCKED = '<div class="rx-note-box">Alerts are blocked on this phone. Allow notifications for HisaabNow in your phone\'s settings. On iPhone or iPad, first add HisaabNow to the Home Screen.</div>';
+  function turnAlertsOn() {
+    if (al.busy) return;
+    if (!window.kfRequestFCMToken) { al.error = 'The app is still loading. Please try again.'; return render(); }
+    al.busy = true; al.error = '';
+    /* Called straight from the tap: phones allow the permission question only then. */
+    window.kfRequestFCMToken().then(function (r) {
+      al.busy = false;
+      if (r && r.ok) { try { localStorage.setItem(ALERT_KEY, '1'); } catch (e) {} }
+      else al.error = (r && r.message) || 'Could not turn on alerts. Please try again.';
+      render();
+    }, function () { al.busy = false; al.error = 'Could not turn on alerts. Please try again.'; render(); });
+    render();
+  }
+  function alertCall(action, extra, done) {
+    var box = al;
+    box.error = ''; box.note = '';
+    call(action, extra).then(function (r) { if (box !== al) return; done(r); render(); },
+      function (e) { if (box !== al) return; box.error = e.message || 'Please try again.'; render(); });
+  }
+  function alertPrompt() {
+    if (!wa.connection || alertsHere()) return '';
+    return '<div class="rx-card rx-ask"><b>Get an alert when a customer needs you</b><p>Your phone tells you when the AI cannot handle a chat.</p>' +
+      (alertsBlocked() ? BLOCKED : '<button type="button" class="rx-dark" data-act="alertsOn"' + (al.busy ? ' disabled' : '') + '>Turn on alerts on this phone</button>') +
+      problem(al.error) + '</div>';
+  }
+  function alertSettings() {
+    if (!wa.connection) return '';
+    if (al.on === undefined && !al.asked) { al.asked = true; alertCall('alerts', null, function (r) { al.on = r.on; }); }
+    var on = al.on !== false;
+    return card('<button type="button" class="rx-row rx-toggle" role="switch" aria-checked="' + on + '" data-act="alertsToggle"><span>Alert me when a chat needs a person</span><i class="rx-sw' + (on ? ' on' : '') + '" aria-hidden="true"></i></button>' +
+      (!on ? '<p>Off. No alerts are sent.</p>' : alertsHere()
+        ? '<p>On for this phone. Turn it on separately on each phone or iPad you use.</p><button type="button" class="rx-outline" data-act="alertsTest">Send a test alert</button>'
+        : alertsBlocked() ? BLOCKED : '<button type="button" class="rx-dark" data-act="alertsOn">Turn on alerts on this phone</button>') +
+      (al.note ? '<p role="status">' + esc(al.note) + '</p>' : '') + problem(al.error));
+  }
+
+  /* ── Analytics: counted on the server from real chats and bookings. ── */
+  var an = { days: 7 };
+  function anLoad() {
+    var box = an, days = box.days;
+    box.loading = true; box.error = '';
+    call('analytics', { days: days }).then(function (r) { if (box !== an || box.days !== days) return; box.loading = false; box.data = r; render(); },
+      function (e) { if (box !== an || box.days !== days) return; box.loading = false; box.error = e.message || 'Please try again.'; render(); });
+  }
+  function trend(now, before, days) {
+    if (!before && !now) return '';
+    if (now === before) return '<small>Same as before</small>';
+    return '<small' + (now > before ? ' class="rx-up"' : '') + '>' + (now > before ? 'Up ' : 'Down ') + Math.abs(now - before) +
+      ' on the ' + (days === 1 ? 'day' : days + ' days') + ' before</small>';
+  }
+  function tile(label, value, sub) { return '<div class="rx-card"><p>' + label + '</p><div class="rx-num">' + value + '</div>' + (sub || '') + '</div>'; }
+  function share(n, of) { return of ? Math.round(n / of * 100) + '%' : '–'; }
+  function dayDate(s) { return new Date(s + 'T00:00:00Z'); }
+  function chart(byDay) {
+    var max = Math.max.apply(null, byDay.map(function (d) { return d.n; }).concat(1)), week = byDay.length === 7;
+    var name = function (d) { return dayDate(d.date).toLocaleDateString('en-GB', week ? { weekday: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+    return card('<b>Bookings by day</b><div class="rx-chart' + (week ? '' : ' rx-month') + '" role="img" aria-label="Bookings by day: ' +
+      esc(byDay.map(function (d) { return name(d) + ' ' + d.n; }).join(', ')) + '">' + byDay.map(function (d) {
+        return '<div><span>' + (week ? d.n : '') + '</span><i style="height:' + Math.round(d.n / max * 90) + 'px"></i><small>' + (week ? name(d) : '') + '</small></div>';
+      }).join('') + '</div>' + (week ? '' : '<div class="rx-row"><small>' + name(byDay[0]) + '</small><small>Most in a day: ' + max + '</small><small>' + name(byDay[byDay.length - 1]) + '</small></div>'));
+  }
+  function lines(rows) {
+    return rows.map(function (r) { return '<div class="rx-row rx-line"><span>' + esc(r[0]) + '</span><b>' + r[1] + '</b></div>'; }).join('');
+  }
+  function analytics() {
+    var filters = '<div class="rx-filters">' + [[1, 'Today'], [7, '7 days'], [30, '30 days']].map(function (f) {
+      return '<button type="button" class="rx-filter' + (an.days === f[0] ? ' on' : '') + '" data-act="anDays" data-v="' + f[0] + '">' + f[1] + '</button>';
+    }).join('') + '</div>';
+    var d = an.data;
+    if (!d) {
+      if (!an.loading && !an.error) anLoad();
+      return filters + (an.error ? card('<b>Could not load</b>' + problem(an.error) + link('anReload', 'Try again')) : card('<p>Counting…</p>'));
+    }
+    if (!d.customers && !d.bookings) return filters + empty('Nothing yet', 'Analytics use real conversations and bookings only.');
+    var counted = d.countedFrom ? '<p class="rx-note">AI-only share and reasons are counted from ' + esc(dayDate(d.countedFrom).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })) + '.</p>' : '';
+    var r = d.reasons;
+    return filters + '<div class="rx-tiles">' +
+      tile('Customers who messaged', d.customers, trend(d.customers, d.customersBefore, d.days)) +
+      tile('Bookings on WhatsApp', d.bookings, trend(d.bookings, d.bookingsBefore, d.days)) +
+      tile('Messaged and booked', share(d.customersBooked, d.customers), '<small>' + d.customersBooked + ' of ' + d.customers + '</small>') +
+      tile('Handled by AI alone', share(d.aiAlone, d.customers), '<small>' + d.aiAlone + ' of ' + d.customers + '</small>') +
+      '<div class="rx-card rx-value"><p>Value of WhatsApp bookings</p><div class="rx-num">' + inr(d.value) + '</div><small>Service prices of bookings not cancelled. Not money received, and not your total sales.</small></div>' +
+      '</div><div class="rx-panels">' + (d.days > 1 ? chart(d.byDay) : '') +
+      card('<b>Most booked services</b>' + (d.services.length ? lines(d.services.map(function (s) { return [s.name, s.n]; })) : '<p>No bookings in this period.</p>')) +
+      card('<b>Why chats needed a person</b>' + lines([['Asked for a person or complained', r.person], ['Question the AI could not answer', r.unknown], ['Change close to the visit time', r.late]]) +
+        '<p>Add answers in Knowledge for questions the AI could not answer.</p>') +
+      '</div>' + counted;
+  }
+
+  /* A tapped alert carries a random id, never the customer's number. */
+  var wanted = '';
+  try { wanted = new URLSearchParams(location.search).get('rxchat') || ''; } catch (e) {}
+  function openWanted() {
+    var id = wanted;
+    wanted = '';
+    open();
+    tab = 'Chats'; ib.filter = 'all'; render();
+    call('chats').then(function (r) {
+      ib.chats = r.chats;
+      var c = r.chats.filter(function (x) { return x.alertId === id; })[0];
+      if (c) return inboxAct('goChat', c.phone);
+      render();
+    }, function () { refresh(); });
+  }
+
   var VIEWS = {
     Overview: function () { return home(); },
     Chats: function () {
@@ -980,13 +1099,13 @@
       if (!au.duesAsked) { au.duesAsked = true; duesCall(); }
       return automations();
     },
-    Analytics: function () { return empty('No data yet', 'Analytics use real conversations and bookings only.'); },
+    Analytics: function () { return analytics(); },
     Settings: function () {
       if (wa.state === 'idle' || wa.shopId !== (shopRec() || {}).shopId) load();
       if (tp.view) return templatesScreen();
       if (wa.welcome && wa.connection) return welcome();
       if (wa.billing && wa.billing.payments[wa.receipt]) return receipt();
-      return whatsapp() + card('<div class="rx-row"><b>WhatsApp templates</b>' + link('tplOpen', 'Open') + '</div><p>Advanced. Your messages are already set up, so you need this only to change them or add your own.</p>') + yourPlan();
+      return whatsapp() + alertSettings() + card('<div class="rx-row"><b>WhatsApp templates</b>' + link('tplOpen', 'Open') + '</div><p>Advanced. Your messages are already set up, so you need this only to change them or add your own.</p>') + yourPlan();
     }
   };
 
@@ -1006,9 +1125,11 @@
     el.querySelector('.rx-tabs').style.display = full ? 'none' : '';
     el.classList.toggle('rx-full', !!full); // bottom buttons sit at the foot of the screen
     el.classList.toggle('rx-wide', wide);
+    el.classList.toggle('rx-an', tab === 'Analytics');
     el.classList.toggle('rx-roomy', el.clientWidth >= 700);
     el.querySelector('.rx-tabs').innerHTML = TABS.map(function (t) {
-      return '<button type="button" data-tab="' + t + '"' + (t === tab ? ' class="on"' : '') + '>' + t + '</button>';
+      var n = t === 'Chats' && ib.chats ? ib.chats.filter(FILTERS.need[1]).length : 0;
+      return '<button type="button" data-tab="' + t + '"' + (t === tab ? ' class="on"' : '') + '>' + t + (n ? ' <span class="rx-count">' + n + '</span>' : '') + '</button>';
     }).join('');
     el.querySelector('.rx-body').innerHTML = VIEWS[tab]();
     el.scrollTop = toEnd === true ? el.scrollHeight : top;
@@ -1036,7 +1157,7 @@
       if (!b) return;
       if (b.hasAttribute('data-close')) return close();
       if (b.dataset.tab) {
-        tab = b.dataset.tab; tp.view = ''; au.data = null; au.error = ''; wa.receipt = null; returned = ''; ib.phone = null; ib.thread = null; kn.edit = null; ib.error = '';
+        tab = b.dataset.tab; tp.view = ''; au.data = null; au.error = ''; wa.receipt = null; returned = ''; an = { days: an.days }; al = {}; ib.phone = null; ib.thread = null; kn.edit = null; ib.error = '';
         render();
         if (tab === 'Chats' || tab === 'Overview') refresh();
       }
@@ -1126,6 +1247,13 @@
       '#rx-ov .rx-col+.rx-col{border-left:1px solid #e8dfc8}#rx-ov .rx-side{background:#fff}#rx-ov .rx-col .rx-bar{margin-top:auto}' +
       '#rx-ov button.rx-chat.sel{border:2px solid #111}' +
       '#rx-ov button.rx-dark{display:block;width:100%;background:#111;color:#fff;min-height:48px;margin-top:8px;font-size:15px}' +
+      '#rx-ov .rx-card.rx-ask{border:2px solid #d4a72c}#rx-ov .rx-count{background:#b42318;color:#fff;border-radius:10px;padding:1px 7px}' +
+      '#rx-ov.rx-an .rx-wrap{max-width:1200px}#rx-ov .rx-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}' +
+      '#rx-ov .rx-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px;align-items:start}' +
+      '#rx-ov .rx-tabs button{white-space:nowrap;flex:none}#rx-ov:not(.rx-roomy) .rx-value{grid-column:1/-1}' +
+      '#rx-ov .rx-tiles small,#rx-ov .rx-chart small,#rx-ov .rx-panels .rx-row small{color:#5c5648}#rx-ov .rx-tiles small.rx-up{color:#0b5a32;font-weight:700}' +
+      '#rx-ov .rx-chart{display:flex;align-items:flex-end;gap:6px;margin-top:8px;text-align:center}#rx-ov .rx-chart>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-width:0}' +
+      '#rx-ov .rx-chart i{display:block;background:#d4a72c;border-radius:4px;min-height:2px}#rx-ov .rx-chart.rx-month{gap:2px}' +
       '#rx-ov .rx-price{font-size:34px;font-weight:700}#rx-ov .rx-note-box{background:#fff1c9;color:#5a4400;border-radius:14px;padding:12px}#rx-ov .rx-note-box p{color:#5a4400}' +
       '#rx-ov .rx-card.rx-now{border:2px solid #111}' +
       '#rx-ov .rx-card.rx-full-use .rx-num{color:#9b1c12}#rx-ov .rx-card.rx-full-use .rx-meter div{background:#9b1c12}' +
@@ -1139,6 +1267,7 @@
         if (el) el.style.display = show ? '' : 'none';
       });
       place();
+      if (wanted && show) { history.replaceState(null, '', location.pathname); openWanted(); }
       if (returned && show && !reopened) {
         reopened = true;
         history.replaceState(null, '', location.pathname);
@@ -1177,4 +1306,11 @@
 
   window.HNReceptionist = { open: open, close: close };
   if (on) mount();
+  /* An alert tapped while the app is already open. */
+  if (on && navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (e.data && e.data.rxchat && ready()) { wanted = String(e.data.rxchat); openWanted(); }
+    });
+    if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages();
+  }
 })();
