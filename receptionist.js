@@ -496,6 +496,13 @@
       : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
   }
   function who(c) { return esc(c.name || '+' + c.phone); }
+  var TONES = 4;
+  function avatar(name, key) {
+    var words = String(name || '').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+    var text = !words.length || /^\d/.test(words[0]) ? '#' : (Array.from(words[0])[0] + (words[1] ? Array.from(words[1])[0] : '')).toUpperCase();
+    var n = String(key || name || '').split('').reduce(function (a, ch) { return a + ch.charCodeAt(0); }, 0) % TONES;
+    return '<i class="rx-av rx-t' + n + '" aria-hidden="true">' + esc(text) + '</i>';
+  }
   function pill(c) {
     if (c.needsHuman) return '<span class="rx-pill rx-need">Needs you</span>';
     return c.yours ? '<span class="rx-pill rx-you">You are replying</span>' : '<span class="rx-pill rx-ai">AI replying</span>';
@@ -553,12 +560,12 @@
     }).join('');
     return '<div class="rx-filters">' + filters + '</div>' +
       (wide ? '<input id="rx-search" aria-label="Search chats" placeholder="Search name or number" autocomplete="off" value="' + esc(ib.q) + '">' : '') +
-      (rows.length ? rows.map(function (c) {
+      (rows.length ? '<div class="rx-list">' + rows.map(function (c) {
         var owner = c.assigneeName ? 'Assigned: ' + esc(c.assigneeName) : ib.filter === 'leads' ? 'Nobody yet' : '';
-        return '<button type="button" class="rx-card rx-chat' + (wide && ib.phone === c.phone ? ' sel' : '') + '" data-act="openChat" data-v="' + esc(c.phone) +
-          '"><span class="rx-row"><b>' + who(c) + '</b><span>' + when(c.at) + '</span></span><span class="rx-last">' + esc(c.lastText) + '</span><span class="rx-tags">' +
-          rowPill(c) + (owner ? '<small>' + owner + '</small>' : '') + '</span></button>';
-      }).join('') : empty(ib.filter === 'all' ? (q ? 'No chats match' : 'No chats yet') : 'Nothing here', 'Customer messages will show here.')) +
+        return '<button type="button" class="rx-chat rx-row-av' + (c.needsHuman ? ' rx-hot' : '') + (wide && ib.phone === c.phone ? ' sel' : '') + '" data-act="openChat" data-v="' + esc(c.phone) + '">' +
+          avatar(c.name, c.phone) + '<span class="rx-main"><span class="rx-row"><b>' + who(c) + '</b><span class="rx-time">' + when(c.at) + '</span></span><span class="rx-last">' + esc(c.lastText) +
+          '</span><span class="rx-tags">' + rowPill(c) + (owner ? '<small>' + owner + '</small>' : '') + '</span></span></button>';
+      }).join('') + '</div>' : empty(ib.filter === 'all' ? (q ? 'No chats match' : 'No chats yet') : 'Nothing here', 'Customer messages will show here.')) +
       '<p class="rx-note">' + (ib.filter === 'leads' ? 'A lead is someone who messaged and has not booked. Booking marks them Booked automatically.'
         : 'Customers who ask for a person, complain, or want to change a booking less than 2 hours before it show as Needs you.') + '</p>';
   }
@@ -583,7 +590,10 @@
       bar = '<button type="button" class="rx-gold" data-act="takeover"' + (ib.busy ? ' disabled' : '') + '>Take over this chat</button>' +
         '<p>The AI stops replying here until you give the chat back.</p>';
     }
-    return title(who(c)) + '<div class="rx-row">' + pill(c) + (wide ? '' : link('details', 'Customer details')) + '</div><div class="rx-msgs">' + msgs +
+    var top = wide ? '<div class="rx-th">' + avatar(c.name, c.phone) + '<div class="rx-main"><h1>' + who(c) + '</h1><small>+' + esc(c.phone) + '</small></div>' + pill(c) + '</div>'
+      : '<div class="rx-th"><button type="button" class="rx-back" data-act="chatBack" aria-label="Back">‹</button>' + avatar(c.name, c.phone) +
+        '<div class="rx-main"><h1>' + who(c) + '</h1><small>+' + esc(c.phone) + '</small></div>' + link('details', 'Details') + '</div><div class="rx-state">' + pill(c) + '</div>';
+    return top + '<div class="rx-msgs">' + msgs +
       '</div><div class="rx-bar">' + problem(ib.error) + bar + '</div>';
   }
 
@@ -646,15 +656,22 @@
     var made = waBookings().filter(function (a) { return a.createdAt && day(new Date(a.createdAt)) === now; }).length;
     var need = chats ? chats.filter(FILTERS.need[1]) : [];
     var next = waBookings().filter(function (a) { return a.date >= now; }).sort(byTime).slice(0, 3);
-    return '<h2>Today</h2><div class="rx-grid">' + stat(todays, 'Chats') + stat(made, 'Bookings made on WhatsApp') +
-      stat(chats ? chats.filter(function (c) { return leadOf(c) === 'new'; }).length : '…', 'New leads') +
-      stat(chats ? need.length : '…', 'Chats that need you') + '</div>' + problem(!chats && ib.error) +
-      card('<b>Needs you</b>' + (need.length ? need.slice(0, 3).map(function (c) {
-        return '<div class="rx-row"><p>' + who(c) + '<br>' + esc(c.lastText) + '</p><button type="button" class="rx-filter on" data-act="goChat" data-v="' + esc(c.phone) + '">Open</button></div>';
-      }).join('') : '<p>Nothing right now</p>')) +
-      card('<b>Next appointments</b>' + (next.length ? next.map(function (a) {
-        return '<p>' + esc(dayName(a.date)) + ' · ' + esc(clock(a.time)) + ' · ' + esc(a.name) + '<br>' + esc(a.svc) + '</p>';
-      }).join('') : '<p>No upcoming WhatsApp bookings</p>'));
+    var leads = chats ? chats.filter(function (c) { return leadOf(c) === 'new'; }).length : '…';
+    var mini = function (n, label, hot) { return '<div' + (hot ? ' class="rx-hot"' : '') + '><b>' + n + '</b><span>' + label + '</span></div>'; };
+    return '<div class="rx-card rx-hero"><small class="rx-eyebrow">Today</small><div class="rx-big"><b>' + made + '</b><span>' + (made === 1 ? 'booking' : 'bookings') + ' on WhatsApp</span></div>' +
+      '<div class="rx-mini">' + mini(todays, 'Chats') + mini(leads, 'New leads') + mini(chats ? need.length : '…', 'Need you', need.length) + '</div></div>' +
+      problem(!chats && ib.error) + '<h2>Needs you</h2>' + (need.length ? '<div class="rx-list">' + need.slice(0, 3).map(function (c) {
+        return '<div class="rx-row-av">' + avatar(c.name, c.phone) + '<div class="rx-main"><b>' + who(c) + '</b><span class="rx-last">' + esc(c.lastText) + '</span></div>' +
+          '<button type="button" class="rx-open" data-act="goChat" data-v="' + esc(c.phone) + '">Open</button></div>';
+      }).join('') + '</div>' : card('<p>Nothing right now</p>')) +
+      '<h2>Next appointments</h2>' + (next.length ? '<div class="rx-list">' + next.map(function (a) {
+        return '<div class="rx-row-av">' + slot(a.time, dayName(a.date)) + '<div class="rx-main"><b>' + esc(a.name) + '</b><span class="rx-last">' + esc(a.svc) + '</span></div>' +
+          (a.custConfirmedAt ? '<span class="rx-pill rx-ai">Confirmed</span>' : '<span class="rx-pill rx-wait">Booked</span>') + '</div>';
+      }).join('') + '</div>' : card('<p>No upcoming WhatsApp bookings</p>'));
+  }
+  function slot(time, sub) {
+    var t = clock(time).split(' ');
+    return '<span class="rx-slot"><b>' + esc(t[0]) + '</b><small>' + esc((t[1] ? t[1] + (sub ? ' · ' : '') : '') + (sub || '')) + '</small></span>';
   }
 
   var bookView = 'upcoming';
@@ -675,9 +692,9 @@
       last = a.date;
       var st = cancelled(a) ? ['rx-need', 'Cancelled'] : a.custConfirmedAt ? ['rx-ai', 'Confirmed'] : ['rx-wait', 'Booked'];
       var p = ten(a.cph || a.phone);
-      return heading + '<button type="button" class="rx-card rx-chat" data-act="goChat" data-v="' + (p.length === 10 ? '91' + p : '') + '"><span class="rx-row"><b>' +
-        esc(clock(a.time)) + ' · ' + esc(a.name) + '</b><span class="rx-pill ' + st[0] + '">' + st[1] + '</span></span><span class="rx-last">' + esc(a.svc) +
-        (a.movedBy === 'customer' ? ' · rescheduled' : '') + '</span></button>';
+      return heading + '<button type="button" class="rx-card rx-chat rx-row-av" data-act="goChat" data-v="' + (p.length === 10 ? '91' + p : '') + '">' + slot(a.time) +
+        '<span class="rx-main"><b>' + esc(a.name) + '</b><span class="rx-last">' + esc(a.svc) + (a.movedBy === 'customer' ? ' · rescheduled' : '') + '</span></span>' +
+        '<span class="rx-pill ' + st[0] + '">' + st[1] + '</span></button>';
     }).join('') : empty(bookView === 'upcoming' ? 'No upcoming WhatsApp bookings' : 'Nothing here', 'Bookings made by the AI will show here.')) +
       '<p class="rx-note">Tap a booking to open the chat. Changes also show in Appointments.</p>';
   }
@@ -1036,14 +1053,17 @@
     var name = function (d) { return dayDate(d.date).toLocaleDateString('en-GB', week ? { weekday: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
     return card('<b>Bookings by day</b><div class="rx-chart' + (week ? '' : ' rx-month') + '" role="img" aria-label="Bookings by day: ' +
       esc(byDay.map(function (d) { return name(d) + ' ' + d.n; }).join(', ')) + '">' + byDay.map(function (d) {
-        return '<div><span>' + (week ? d.n : '') + '</span><i style="height:' + Math.round(d.n / max * 90) + 'px"></i><small>' + (week ? name(d) : '') + '</small></div>';
+        return '<div' + (d.n === max ? ' class="rx-top-day"' : '') + '><span>' + (week ? d.n : '') + '</span><i style="height:' + Math.round(d.n / max * 90) + 'px"></i><small>' + (week ? name(d) : '') + '</small></div>';
       }).join('') + '</div>' + (week ? '' : '<div class="rx-row"><small>' + name(byDay[0]) + '</small><small>Most in a day: ' + max + '</small><small>' + name(byDay[byDay.length - 1]) + '</small></div>'));
   }
   function lines(rows) {
-    return rows.map(function (r) { return '<div class="rx-row rx-line"><span>' + esc(r[0]) + '</span><b>' + r[1] + '</b></div>'; }).join('');
+    var max = Math.max.apply(null, rows.map(function (r) { return Number(r[1]) || 0; }).concat(1));
+    return rows.map(function (r) {
+      return '<div class="rx-row rx-line"><span>' + esc(r[0]) + '</span><b>' + r[1] + '</b></div><div class="rx-track"><div style="width:' + Math.round((Number(r[1]) || 0) / max * 100) + '%"></div></div>';
+    }).join('');
   }
   function analytics() {
-    var filters = '<div class="rx-filters">' + [[1, 'Today'], [7, '7 days'], [30, '30 days']].map(function (f) {
+    var filters = '<div class="rx-filters rx-seg">' + [[1, 'Today'], [7, '7 days'], [30, '30 days']].map(function (f) {
       return '<button type="button" class="rx-filter' + (an.days === f[0] ? ' on' : '') + '" data-act="anDays" data-v="' + f[0] + '">' + f[1] + '</button>';
     }).join('') + '</div>';
     var d = an.data;
@@ -1054,12 +1074,12 @@
     if (!d.customers && !d.bookings) return filters + empty('Nothing yet', 'Analytics use real conversations and bookings only.');
     var counted = d.countedFrom ? '<p class="rx-note">AI-only share and reasons are counted from ' + esc(dayDate(d.countedFrom).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })) + '.</p>' : '';
     var r = d.reasons;
-    return filters + '<div class="rx-tiles">' +
+    return filters + '<div class="rx-card rx-value"><p>Value of WhatsApp bookings</p><div class="rx-num">' + inr(d.value) + '</div><small>Service prices of bookings not cancelled. Not money received, and not your total sales.</small></div>' +
+      '<div class="rx-tiles">' +
       tile('Customers who messaged', d.customers, trend(d.customers, d.customersBefore, d.days)) +
       tile('Bookings on WhatsApp', d.bookings, trend(d.bookings, d.bookingsBefore, d.days)) +
       tile('Messaged and booked', share(d.customersBooked, d.customers), '<small>' + d.customersBooked + ' of ' + d.customers + '</small>') +
       tile('Handled by AI alone', share(d.aiAlone, d.customers), '<small>' + d.aiAlone + ' of ' + d.customers + '</small>') +
-      '<div class="rx-card rx-value"><p>Value of WhatsApp bookings</p><div class="rx-num">' + inr(d.value) + '</div><small>Service prices of bookings not cancelled. Not money received, and not your total sales.</small></div>' +
       '</div><div class="rx-panels">' + (d.days > 1 ? chart(d.byDay) : '') +
       card('<b>Most booked services</b>' + (d.services.length ? lines(d.services.map(function (s) { return [s.name, s.n]; })) : '<p>No bookings in this period.</p>')) +
       card('<b>Why chats needed a person</b>' + lines([['Asked for a person or complained', r.person], ['Question the AI could not answer', r.unknown], ['Change close to the visit time', r.late]]) +
@@ -1120,9 +1140,9 @@
     el.querySelectorAll('[data-col]').forEach(function (c) { cols[c.dataset.col] = c.scrollTop; });
     var wide = tab === 'Chats' && isWide();
     var full = !wide && ((tab === 'Chats' && ib.phone) || (tab === 'Knowledge' && kn.edit) || (tab === 'Settings' && (tp.view || wa.welcome)) || (tab === 'Automations' && au.see));
-    var side = document.querySelector('.hnd-sb');
-    el.querySelector('.rx-head').style.display = full || (wide && side && side.getClientRects().length) ? 'none' : '';
-    el.querySelector('.rx-tabs').style.display = full ? 'none' : '';
+    var rail = el.clientWidth >= 900; // iPad and desktop get a side menu instead of the top tabs
+    el.classList.toggle('rx-rail', rail);
+    el.querySelector('.rx-top').style.display = full && !rail ? 'none' : '';
     el.classList.toggle('rx-full', !!full); // bottom buttons sit at the foot of the screen
     el.classList.toggle('rx-wide', wide);
     el.classList.toggle('rx-an', tab === 'Analytics');
@@ -1132,6 +1152,10 @@
       return '<button type="button" data-tab="' + t + '"' + (t === tab ? ' class="on"' : '') + '>' + t + (n ? ' <span class="rx-count">' + n + '</span>' : '') + '</button>';
     }).join('');
     el.querySelector('.rx-body').innerHTML = VIEWS[tab]();
+    header(el);
+    el.classList.toggle('rx-lap', !rail && !!el.querySelector('.rx-body > .rx-hero:first-child'));
+    var tabs = el.querySelector('.rx-tabs'), on = tabs.querySelector('.on');
+    if (on && !rail && (on.offsetLeft < tabs.scrollLeft || on.offsetLeft + on.offsetWidth > tabs.scrollLeft + tabs.clientWidth)) tabs.scrollLeft = on.offsetLeft - 18;
     el.scrollTop = toEnd === true ? el.scrollHeight : top;
     el.querySelectorAll('[data-col]').forEach(function (c) {
       var chat = c.dataset.col === 'chat';
@@ -1139,6 +1163,18 @@
     });
     var back = keep && el.querySelector('#' + keep);
     if (back) { back.focus(); if (sel) { try { back.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+  }
+  var LOGO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-2.6A8 8 0 1 1 21 12z"/><path d="M9 11h.01M13 11h.01M17 11h.01"/></svg>';
+  /* The dark header says only what the server has confirmed about the connection. */
+  function header(el) {
+    var c = wa.connection, paused = wa.billing && wa.billing.state === 'paused', live = el.querySelector('.rx-live');
+    var rail = el.classList.contains('rx-rail'), home = rail || tab === 'Overview';
+    el.querySelector('.rx-head h1').textContent = home ? 'AI Receptionist' : tab;
+    el.querySelector('.rx-shop').textContent = home ? (shopRec() || {}).name || '' : '';
+    live.hidden = !(home && c && !paused);
+    if (live.hidden) return;
+    live.className = 'rx-live' + (c.live ? '' : ' rx-testing');
+    live.textContent = (c.live ? 'On and replying' : 'Test mode') + (c.displayNumber ? ' · ' + c.displayNumber : '');
   }
   function close() { var el = document.getElementById('rx-ov'); if (el) el.remove(); }
   function open() {
@@ -1151,7 +1187,8 @@
     el.id = 'rx-ov';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'WhatsApp AI Receptionist');
-    el.innerHTML = '<div class="rx-wrap"><div class="rx-row rx-head"><h1>AI Receptionist</h1><button type="button" data-close>Close</button></div><div class="rx-tabs"></div><div class="rx-body"></div></div>';
+    el.innerHTML = '<div class="rx-wrap"><div class="rx-top"><div class="rx-row rx-head"><i class="rx-logo" aria-hidden="true">' + LOGO + '</i><div class="rx-main"><h1></h1><small class="rx-shop"></small></div>' +
+      '<button type="button" data-close aria-label="Close">×</button></div><div class="rx-live" hidden></div><div class="rx-tabs"></div></div><div class="rx-body"></div></div>';
     el.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
@@ -1192,6 +1229,156 @@
       if ((tab === 'Chats' || tab === 'Overview') && !document.hidden) refresh();
     }, 8000);
   }
+
+  /* Premium look: dark header, soft cards, avatars. Later rules win over the base ones. */
+  var PREMIUM = '#rx-ov{background:#F6F3EC;color:#17130D;font:14px/1.45 Geist,system-ui,sans-serif}' +
+    '#rx-ov i{font-style:normal}' +
+    '#rx-ov button,#rx-ov input,#rx-ov textarea,#rx-ov select{font-family:Geist,system-ui,sans-serif}' +
+    '#rx-ov .rx-wrap{padding:0 0 20px;gap:14px}' +
+    '#rx-ov .rx-body{padding:0 16px;gap:12px}' +
+    '#rx-ov h1{font-size:20px;letter-spacing:-.01em}' +
+    '#rx-ov h2{font-size:15px;margin:6px 4px 0}' +
+    '#rx-ov p{color:#5F584A}' +
+    '#rx-ov .rx-body>.rx-row h1{padding-top:16px}' +
+    '#rx-ov .rx-body>.rx-row h1+button{margin-top:16px}' +
+    '#rx-ov .rx-top{background:#15120D;color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 14px;border-radius:0 0 26px 26px;display:flex;flex-direction:column;gap:12px}' +
+    '#rx-ov .rx-head{gap:12px}' +
+    '#rx-ov .rx-head .rx-main small{color:#C9C1AE;font-size:12px}' +
+    '#rx-ov .rx-head h1{color:#fff}' +
+    '#rx-ov .rx-logo{flex:none;width:40px;height:40px;border-radius:12px;background:#E9BD55;color:#15120D;display:flex;align-items:center;justify-content:center}' +
+    '#rx-ov button[data-close]{flex:none;width:44px;height:44px;padding:0;border:1px solid #3A342A;border-radius:14px;color:#fff;font-size:22px;font-weight:400}' +
+    '#rx-ov .rx-live{align-self:flex-start;display:flex;align-items:center;gap:8px;background:#1F2A1F;border:1px solid #2F4A33;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:600;color:#A8E6B8}' +
+    '#rx-ov .rx-live[hidden]{display:none}' +
+    '#rx-ov .rx-live::before{content:\'\';width:8px;height:8px;border-radius:50%;background:#3DD46A}' +
+    '#rx-ov .rx-live.rx-testing{background:#2E2614;border-color:#5A481A;color:#F2D58A}' +
+    '#rx-ov .rx-live.rx-testing::before{background:#E9BD55}' +
+    '#rx-ov .rx-tabs{margin:0 -18px;padding:0 18px;gap:4px;position:relative;scrollbar-width:none}' +
+    '#rx-ov .rx-tabs::-webkit-scrollbar{display:none}' +
+    '#rx-ov .rx-tabs button{color:#D8D1C0;font-weight:600;border-radius:99px;min-height:40px;padding:8px 14px}' +
+    '#rx-ov .rx-tabs button.on{background:#E9BD55;color:#15120D;font-weight:700}' +
+    '#rx-ov .rx-count{background:#E5484D;color:#fff;font-size:11px}' +
+    '#rx-ov.rx-lap .rx-top{padding-bottom:66px}' +
+    '#rx-ov.rx-lap .rx-body>.rx-hero:first-child{margin-top:-62px;position:relative}' +
+    '#rx-ov .rx-card{border:0;border-radius:18px;padding:16px;box-shadow:0 1px 2px rgba(60,45,10,.05),0 10px 26px -18px rgba(60,45,10,.4)}' +
+    '#rx-ov .rx-card.rx-need{background:#FDEDEC;box-shadow:none;border:1px solid #F5CBC8}' +
+    '#rx-ov .rx-card.rx-ask{border:2px solid #E9BD55}' +
+    '#rx-ov .rx-card.rx-now{border:2px solid #15120D}' +
+    '#rx-ov button.rx-card{background:#fff;border:0}' +
+    '#rx-ov .rx-pill{background:#F1ECE0;font-weight:700;white-space:nowrap}' +
+    '#rx-ov .rx-ai{background:#E3F4E8;color:#10663A}' +
+    '#rx-ov .rx-wait{background:#FBF1D6;color:#6E5510}' +
+    '#rx-ov .rx-need{background:#FDE8E8;color:#A61B20}' +
+    '#rx-ov .rx-you{background:#15120D;color:#fff}' +
+    '#rx-ov button{min-height:40px}' +
+    '#rx-ov button.rx-gold{background:#E9BD55;color:#15120D;border-radius:14px;font-size:15px;font-weight:800;min-height:48px}' +
+    '#rx-ov button.rx-dark,#rx-ov a.rx-dark{background:#15120D;color:#fff;border-radius:14px}' +
+    '#rx-ov button.rx-outline{border:1px solid #D8CFB8;background:#fff;border-radius:14px;min-height:48px}' +
+    '#rx-ov button.rx-link{color:#7C5E0C;text-underline-offset:3px}' +
+    '#rx-ov a{color:#7C5E0C}' +
+    '#rx-ov button.rx-back{border:1px solid #E3DBC7;background:#fff;border-radius:12px}' +
+    '#rx-ov button.rx-filter{border:1px solid #E3DBC7;border-radius:99px;font-weight:600;padding:8px 16px}' +
+    '#rx-ov button.rx-filter.on{background:#15120D;border-color:#15120D;color:#fff}' +
+    '#rx-ov .rx-body>.rx-filters{padding-top:2px}' +
+    '#rx-ov .rx-seg{background:#EAE4D4;border-radius:14px;padding:4px;gap:4px;flex-wrap:nowrap}' +
+    '#rx-ov .rx-seg button.rx-filter{flex:1;border:0;background:transparent;border-radius:11px}' +
+    '#rx-ov .rx-seg button.rx-filter.on{background:#15120D}' +
+    '#rx-ov input:not([type=radio]),#rx-ov textarea,#rx-ov select{border-color:#E3DBC7;border-radius:14px;background:#fff}' +
+    '#rx-ov input[type=tel]{border-radius:14px}' +
+    '#rx-ov input[readonly]{background:#F1ECE0}' +
+    '#rx-ov input:focus,#rx-ov textarea:focus,#rx-ov select:focus,#rx-ov button:focus-visible{outline:2px solid #C99A2E;outline-offset:1px}' +
+    '#rx-ov .rx-sw.on{background:#15803D}' +
+    '#rx-ov .rx-num{font-size:28px;font-weight:800;letter-spacing:-.02em}' +
+    '#rx-ov .rx-note-box{background:#FFF6DC;border:1px solid #EBD18A;border-radius:18px;padding:14px 16px}' +
+    '#rx-ov .rx-quote{background:#F8F6F0;border-radius:14px}' +
+    '#rx-ov .rx-line{margin-top:10px}' +
+    '#rx-ov .rx-meter{background:#F1ECE0;border-radius:99px}' +
+    '#rx-ov .rx-meter div{background:#C99A2E;border-radius:99px}' +
+    '#rx-ov .rx-list{background:#fff;border-radius:20px;padding:0 14px;box-shadow:0 1px 2px rgba(60,45,10,.05),0 10px 26px -18px rgba(60,45,10,.4)}' +
+    '#rx-ov .rx-row-av{display:flex;align-items:center;gap:12px;padding:13px 0}' +
+    '#rx-ov .rx-list>*+*{border-top:1px solid #F1ECE0}' +
+    '#rx-ov .rx-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left}' +
+    '#rx-ov .rx-main b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '#rx-ov .rx-list button.rx-chat{width:100%;border-radius:0;flex-direction:row;align-items:flex-start}' +
+    '#rx-ov button.rx-chat.rx-row-av{flex-direction:row;align-items:center}' +
+    '#rx-ov .rx-list button.rx-chat.rx-row-av{align-items:flex-start}' +
+    '#rx-ov button.rx-card.rx-chat.rx-row-av{padding:12px 14px}' +
+    '#rx-ov .rx-chat .rx-tags{margin-top:4px}' +
+    '#rx-ov .rx-time{font-size:12px;color:#6A6354;white-space:nowrap}' +
+    '#rx-ov .rx-hot .rx-time{color:#8A6A14;font-weight:700}' +
+    '#rx-ov .rx-list button.rx-chat.sel{border:0;background:#FFF6DC;box-shadow:0 0 0 10px #FFF6DC;border-radius:8px}' +
+    '#rx-ov .rx-av{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}' +
+    '#rx-ov .rx-t0{background:#FBE3D6;color:#9A3B12}' +
+    '#rx-ov .rx-t1{background:#E2ECFA;color:#1D4A86}' +
+    '#rx-ov .rx-t2{background:#E3F4E8;color:#10663A}' +
+    '#rx-ov .rx-t3{background:#EFE8FA;color:#55309A}' +
+    '#rx-ov button.rx-open{flex:none;background:#15120D;color:#fff;border-radius:12px;min-height:44px;padding:0 18px}' +
+    '#rx-ov .rx-slot{flex:none;width:74px;border-radius:12px;background:#FBF1D6;text-align:center;padding:7px 2px;display:flex;flex-direction:column}' +
+    '#rx-ov .rx-slot b{font-size:15px;font-weight:800}' +
+    '#rx-ov .rx-slot small{font-size:11px;color:#6E5510;font-weight:600}' +
+    '#rx-ov .rx-hero{padding:18px;box-shadow:0 14px 34px -16px rgba(60,45,10,.4)}' +
+    '#rx-ov .rx-eyebrow{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#8A6A14}' +
+    '#rx-ov .rx-big{display:flex;align-items:flex-end;gap:10px;margin-top:4px}' +
+    '#rx-ov .rx-big b{font-size:46px;line-height:1;font-weight:800;letter-spacing:-.03em}' +
+    '#rx-ov .rx-big span{padding-bottom:5px;color:#5F584A;font-weight:600}' +
+    '#rx-ov .rx-mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px;border-top:1px solid #EFE9DB;padding-top:12px}' +
+    '#rx-ov .rx-mini div{display:flex;flex-direction:column}' +
+    '#rx-ov .rx-mini div+div{border-left:1px solid #EFE9DB;padding-left:14px}' +
+    '#rx-ov .rx-mini b{font-size:22px}' +
+    '#rx-ov .rx-mini span{font-size:12px;color:#6A6354}' +
+    '#rx-ov .rx-mini .rx-hot b{color:#C4292F}' +
+    '#rx-ov .rx-th{display:flex;align-items:center;gap:10px}' +
+    '#rx-ov .rx-th h1{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '#rx-ov .rx-th small{font-size:12px;color:#6A6354}' +
+    '#rx-ov .rx-th i.rx-av{width:42px;height:42px}' +
+    '#rx-ov:not(.rx-rail).rx-full .rx-body>.rx-th{background:#15120D;color:#fff;margin:0 -16px;padding:calc(12px + env(safe-area-inset-top)) 14px 12px;position:sticky;top:0;z-index:2}' +
+    '#rx-ov:not(.rx-rail).rx-full .rx-th small{color:#C9C1AE}' +
+    '#rx-ov:not(.rx-rail).rx-full .rx-th button{border:1px solid #3A342A;background:transparent;color:#E9BD55;border-radius:14px;min-width:44px;min-height:44px;text-decoration:none;flex:none}' +
+    '#rx-ov:not(.rx-rail).rx-full .rx-th button.rx-back{color:#fff;font-size:22px;font-weight:400;padding:0}' +
+    '#rx-ov .rx-state{display:flex;justify-content:center}' +
+    '#rx-ov .rx-msgs{gap:8px}' +
+    '#rx-ov .rx-msg{border:0;border-radius:4px 18px 18px 18px;padding:10px 13px;max-width:80%;box-shadow:0 2px 6px -3px rgba(60,45,10,.3)}' +
+    '#rx-ov .rx-msg.out{background:#2A241A;color:#fff;border-radius:18px 4px 18px 18px}' +
+    '#rx-ov .rx-msg small{color:#7A725F;text-align:right;font-size:11px}' +
+    '#rx-ov .rx-msg.out small{color:#E9BD55;font-weight:600}' +
+    '#rx-ov .rx-bar{background:#fff;border-radius:22px 22px 0 0;margin:0 -16px -20px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -10px 24px -18px rgba(60,45,10,.5)}' +
+    '#rx-ov .rx-bar button.rx-gold{margin-top:0}' +
+    '#rx-ov .rx-bar p{text-align:center;font-size:13px}' +
+    '#rx-ov .rx-value{background:#FFF6DC;border:1px solid #EBD18A}' +
+    '#rx-ov .rx-value p{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7C5E0C;margin:0}' +
+    '#rx-ov .rx-value .rx-num{font-size:40px}' +
+    '#rx-ov .rx-value small{color:#6E5510}' +
+    '#rx-ov .rx-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}' +
+    '#rx-ov.rx-roomy .rx-tiles{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}' +
+    '#rx-ov .rx-tiles p{margin:0}' +
+    '#rx-ov .rx-chart i{background:#EBDDB2;border-radius:7px}' +
+    '#rx-ov .rx-chart .rx-top-day i{background:#15120D}' +
+    '#rx-ov .rx-chart.rx-month i{border-radius:3px}' +
+    '#rx-ov .rx-track{height:8px;border-radius:99px;background:#F1ECE0;margin-top:5px}' +
+    '#rx-ov .rx-track div{height:8px;border-radius:99px;background:#C99A2E}' +
+    '#rx-ov.rx-rail .rx-wrap{max-width:none;display:grid;grid-template-columns:216px minmax(0,1fr);gap:0;padding:0;min-height:100%;align-items:start}' +
+    '#rx-ov.rx-rail .rx-top{grid-column:1;border-radius:0;height:100vh;height:100dvh;box-sizing:border-box;position:sticky;top:0;padding:18px 12px;overflow:auto;gap:14px}' +
+    '#rx-ov.rx-rail .rx-head{display:contents}' +
+    '#rx-ov.rx-rail .rx-logo{order:0;align-self:flex-start}' +
+    '#rx-ov.rx-rail .rx-head .rx-main{order:1;flex:none}' +
+    '#rx-ov.rx-rail button[data-close]{order:5;width:100%;flex:none;font-size:0;font-weight:600}' +
+    '#rx-ov.rx-rail button[data-close]::after{content:\'Close\';font-size:13px}' +
+    '#rx-ov.rx-rail .rx-tabs{order:3;flex:1 0 auto;flex-direction:column;overflow:visible;margin:0;padding:0}' +
+    '#rx-ov.rx-rail .rx-tabs button{text-align:left;border-radius:12px;padding:10px 12px}' +
+    '#rx-ov.rx-rail .rx-live{order:4;align-self:stretch;border-radius:14px;flex:none}' +
+    '#rx-ov.rx-rail .rx-body{grid-column:2;width:100%;max-width:760px;margin:0 auto;box-sizing:border-box;padding:20px 24px}' +
+    '#rx-ov.rx-rail.rx-an .rx-body{max-width:1100px}' +
+    '#rx-ov.rx-rail .rx-body>.rx-row h1,#rx-ov.rx-rail .rx-body>.rx-row h1+button{padding-top:0;margin-top:0}' +
+    '#rx-ov.rx-rail .rx-bar{margin:0;border-radius:18px;bottom:12px}' +
+    '#rx-ov.rx-rail.rx-wide .rx-wrap{height:100%;min-height:0;padding:0;align-items:stretch;grid-template-rows:minmax(0,1fr)}' +
+    '#rx-ov.rx-rail.rx-wide .rx-body{max-width:none;padding:0;min-height:0;height:100%}' +
+    '#rx-ov.rx-rail.rx-wide .rx-head,#rx-ov.rx-rail.rx-wide .rx-tabs{padding:0}' +
+    '#rx-ov.rx-rail .rx-cols{grid-template-columns:minmax(240px,300px) minmax(0,1fr) minmax(220px,270px);border-top:0;height:100%}' +
+    '#rx-ov .rx-col{padding:16px}' +
+    '#rx-ov .rx-col+.rx-col{border-color:#EAE3D2}' +
+    '#rx-ov .rx-col[data-col=list]{background:#fff}' +
+    '#rx-ov .rx-col[data-col=list] .rx-list{box-shadow:none;padding:0}' +
+    '#rx-ov .rx-col[data-col=chat]{background:#EFE9DC}' +
+    '#rx-ov .rx-col .rx-bar{border-radius:18px;margin:auto 0 0}';
 
   function mount() {
     var css = document.createElement('style');
@@ -1259,6 +1446,7 @@
       '#rx-ov .rx-card.rx-full-use .rx-num{color:#9b1c12}#rx-ov .rx-card.rx-full-use .rx-meter div{background:#9b1c12}' +
       '#rx-ov .rx-meter{height:10px;border-radius:6px;background:#efe8d6;margin-top:8px;overflow:hidden}#rx-ov .rx-meter div{height:10px;background:#111}' +
       '#rx-ov.rx-full .rx-wrap{min-height:100%;box-sizing:border-box}#rx-ov.rx-full .rx-body{flex:1}#rx-ov.rx-full .rx-bar{margin-top:auto}';
+    css.textContent += PREMIUM;
     document.head.appendChild(css);
     var sync = function () {
       var show = ready();
