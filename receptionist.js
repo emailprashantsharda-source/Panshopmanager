@@ -436,6 +436,7 @@
       if (e.key === 'Enter' && e.target.id === 'rx-msg') inboxAct('send');
     });
     document.body.appendChild(el);
+    place();
     render();
     var timer = setInterval(function () {
       if (!el.isConnected) return clearInterval(timer);
@@ -446,7 +447,6 @@
   function mount() {
     var css = document.createElement('style');
     css.textContent =
-      '#rx-open{position:fixed;right:14px;bottom:96px;z-index:9000;background:#D4A72C;color:#111;border:0;border-radius:24px;padding:12px 16px;font:700 14px system-ui,sans-serif;cursor:pointer}' +
       '#rx-ov{position:fixed;inset:0;z-index:9001;overflow:auto;background:#FBF7EE;color:#111;font:14px/1.45 system-ui,sans-serif}' +
       '#rx-ov .rx-wrap{max-width:720px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:10px}' +
       '#rx-ov h1{font-size:20px;margin:0}#rx-ov p{margin:4px 0 0;color:#5c5648}' +
@@ -475,15 +475,30 @@
       '#rx-ov .rx-line{margin-top:6px}' +
       '#rx-ov.rx-full .rx-wrap{min-height:100%;box-sizing:border-box}#rx-ov.rx-full .rx-body{flex:1}#rx-ov.rx-full .rx-bar{margin-top:auto}';
     document.head.appendChild(css);
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.id = 'rx-open';
-    b.textContent = 'AI Receptionist';
-    b.addEventListener('click', open);
-    document.body.appendChild(b);
-    var sync = function () { b.style.display = ready() ? '' : 'none'; };
+    var sync = function () {
+      var show = ready();
+      ['hnd-nav-receptionist', 'more-receptionist-entry'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.style.display = show ? '' : 'none';
+      });
+      place();
+    };
     sync();
     setInterval(sync, 1000);
+    window.addEventListener('resize', place);
+    /* Choosing anything else in the left menu leaves the receptionist. */
+    document.addEventListener('click', function (e) {
+      var item = e.target.closest && e.target.closest('.hnd-nav-item');
+      if (item && item.id !== 'hnd-nav-receptionist') close();
+    }, true);
+  }
+
+  /* On desktop the screen opens beside the left menu, not over it. */
+  function place() {
+    var el = document.getElementById('rx-ov');
+    if (!el) return;
+    var side = document.querySelector('.hnd-sb');
+    el.style.left = side && side.getClientRects().length ? Math.max(0, side.getBoundingClientRect().right) + 'px' : '0px';
   }
 
   /* Only for a shop that has finished signing in and setup. */
