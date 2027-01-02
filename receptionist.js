@@ -13,12 +13,6 @@
     on = localStorage.getItem(KEY) === '1';
   } catch (e) {}
 
-  /* Provisional prices: to be decided. Change them here only. */
-  var PLANS = [
-    { name: 'Starter', price: 499, features: 'Basic AI receptionist · FAQ replies · Lead capture' },
-    { name: 'Growth', price: 999, features: 'Appointment booking · CRM · Reminders · Analytics' },
-    { name: 'Business Pro', price: 1999, features: 'Advanced automation and analytics · Multi-staff · Multi-branch' }
-  ];
   var TABS = ['Overview', 'Chats', 'Bookings', 'Knowledge', 'Automations', 'Analytics', 'Settings'];
   var tab = 'Overview';
 
@@ -52,7 +46,11 @@
     for (var k in extra || {}) data[k] = extra[k];
     return window.kfCallable(window.kfFunctions, 'rxWhatsApp')(data).then(function (r) { return r.data; });
   }
-  function apply(r) { wa.signup = r.signup; wa.connection = r.connection; wa.state = 'ready'; }
+  function apply(r) {
+    if ('connection' in r) { wa.signup = r.signup; wa.connection = r.connection; }
+    if (r.billing) wa.billing = r.billing;
+    wa.state = 'ready';
+  }
   function load() {
     var id = (shopRec() || {}).shopId;
     wa = { state: 'loading', shopId: id, signup: null, connection: null, step: '', existing: true, error: '', busy: false };
@@ -435,6 +433,123 @@
       '<p class="rx-note">Tap a booking to open the chat. Changes also show in Appointments.</p>';
   }
 
+  /* ── Plan and payment. Price and rules come from the server (billing). ── */
+  var returned = '';
+  try { returned = new URLSearchParams(location.search).get('rxpay') || ''; } catch (e) {}
+  var NOTICE = { success: 'Payment received. Thank you.', failed: 'The payment did not go through. If money left your account, please message us.' };
+
+  function inr(n) { return '₹' + Number(n || 0).toLocaleString('en-IN'); }
+  function date(ms) { return new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); }
+  function dateTime(ms) { return new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+  function inApp() { return !!(window.hnIsPlayApp && window.hnIsPlayApp()); }
+  function payButton(label) {
+    if (inApp()) return '<p class="rx-note">Payments are not available in this app.</p>';
+    return '<button type="button" class="rx-dark" data-act="pay"' + (wa.busy ? ' disabled' : '') + '>' + (wa.busy ? 'Opening payment…' : label) + '</button>';
+  }
+  function pay() {
+    if (wa.busy || !window.kfCallable) return;
+    var box = wa;
+    box.busy = true; box.error = ''; render();
+    window.kfCallable(window.kfFunctions, 'payuCreateOrder')({ product: 'receptionist', shopId: (shopRec() || {}).shopId }).then(function (r) {
+      var d = r && r.data;
+      if (!d || !d.paymentUrl || !d.params || !window.App || !App._payuRedirect) throw new Error('Could not start the payment. Please try again.');
+      App._payuRedirect(d);
+    }).catch(function (e) { box.busy = false; box.error = e.message || 'Could not start the payment. Please try again.'; render(); });
+  }
+
+  function planScreen() {
+    var p = wa.billing.plan;
+    return '<p>Answers your WhatsApp and books appointments, day and night.</p>' +
+      card('<div><span class="rx-price">' + inr(p.monthly) + '</span> a month</div><div>Plus ' + inr(p.setup) + ' setup, paid once</div>') +
+      card('<b>Included</b><p>Replies with your services and prices</p><p>Books, moves and cancels appointments</p><p>Reminders before the visit</p>' +
+        '<p>Chats, leads and notes for your team</p><p>Unlimited replies (fair use: ' + p.fairUse.toLocaleString('en-IN') + ' a month)</p>') +
+      '<div class="rx-note-box">WhatsApp charges are extra. Meta bills them to you directly.</div>' +
+      '<button type="button" class="rx-dark" data-act="startSetup">Start ' + p.trialDays + '-day free trial</button>' +
+      '<p class="rx-note">No payment to HisaabNow until the trial ends.</p>';
+  }
+
+  function setupSteps() {
+    if (!kn.data && !kn.error) loadKnowledge();
+    var c = wa.connection;
+    var steps = [
+      ['Add services and prices', 'The AI quotes only these.', services().length > 0, 'services', 'Add services'],
+      ['Set opening hours and chairs', 'So it books only when you can serve.', !!(kn.data && kn.data.hours), 'addInfo', 'Add hours'],
+      ['Connect your WhatsApp number', 'Log in with Facebook and pick your salon\'s number. Your free day starts when it connects.', !!c, 'setupConnect', 'Connect WhatsApp'],
+      ['Add a payment method in Meta', 'Needed for reminders, and for replies after the first 1,000 each month.', !!wa.billing.metaPayment, 'metaPayment', 'I have added it'],
+      ['Send "Hi" to test', 'From your own phone. Then turn the bot on.', !!(c && c.live), 'setupTest', 'Test and turn on']
+    ];
+    var done = steps.filter(function (x) { return x[2]; }).length, current = true;
+    return '<h2>Set up in 5 steps</h2><p>' + done + ' of 5 done</p>' + steps.map(function (x, i) {
+      if (x[2]) return '<div class="rx-card rx-ai"><b>Done · ' + x[0] + '</b></div>';
+      var now = current; current = false;
+      return '<div class="rx-card' + (now ? ' rx-now' : '') + '"><b>' + (i + 1) + '. ' + x[0] + '</b><p>' + x[1] + '</p>' +
+        (now ? (x[3] === 'metaPayment' ? '<a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noopener">Open Meta to add it</a>' : '') +
+          '<button type="button" class="rx-dark" data-act="' + x[3] + '">' + x[4] + '</button>' : '') + '</div>';
+    }).join('') + '<a href="https://wa.me/919289792666" target="_blank" rel="noopener">Stuck? Message us on WhatsApp</a>';
+  }
+
+  function trialBanner() {
+    var b = wa.billing, left = b.trialEndsAt - Date.now();
+    var hours = Math.max(1, Math.ceil(left / 3600000));
+    return '<div class="rx-note-box"><b>Free trial: ' + hours + (hours === 1 ? ' hour' : ' hours') + ' left</b><p>Ends ' + esc(dateTime(b.trialEndsAt)) +
+      '. Pay before then to keep the bot answering.</p>' + payButton('Pay ' + inr(b.due) + ' now') + '</div>';
+  }
+  function dueBanner() {
+    var b = wa.billing;
+    var late = b.state === 'due';
+    if (!late && !(b.state === 'active' && b.paidUntil - Date.now() <= 3 * 86400000)) return '';
+    return '<div class="rx-note-box"><b>' + (late ? 'Payment is due' : 'Paid until ' + esc(date(b.paidUntil))) + '</b><p>' +
+      (late ? 'The bot pauses on ' + esc(date(b.paidUntil + b.plan.graceDays * 86400000)) + '.' : 'Pay for next month to keep the bot answering.') +
+      '</p>' + payButton('Pay ' + inr(b.due)) + '</div>';
+  }
+  function ended() {
+    var b = wa.billing, first = !b.setupPaid;
+    return '<h2>' + (b.paidUntil ? 'Your plan has ended' : 'Your free trial is over') + '</h2>' +
+      '<div class="rx-card rx-need"><b>The bot is paused.</b> Customers get no automatic reply. Your chats and bookings are safe, and your team can still reply.</div>' +
+      card('<b>' + (first ? 'First payment' : 'Next month') + '</b>' +
+        (first ? '<div class="rx-row rx-line"><span>Setup, once</span><span>' + inr(b.plan.setup) + '</span></div>' : '') +
+        '<div class="rx-row rx-line"><span>' + (first ? 'First month' : 'One month') + '</span><span>' + inr(b.plan.monthly) + '</span></div>' +
+        '<div class="rx-row rx-line"><b>Total</b><b>' + inr(b.due) + '</b></div>') +
+      problem(wa.error) + payButton('Pay ' + inr(b.due)) +
+      '<p class="rx-note">UPI, card or net banking. The bot restarts as soon as the payment is confirmed.</p>';
+  }
+
+  function yourPlan() {
+    var b = wa.billing;
+    if (!b) return '';
+    var p = b.plan;
+    var STATE = { new: ['rx-pill', 'Not started'], trial: ['rx-pill rx-wait', 'Free trial'], active: ['rx-pill rx-ai', 'Active'], due: ['rx-pill rx-wait', 'Payment due'], paused: ['rx-pill rx-need', 'Paused'] }[b.state];
+    var width = Math.min(100, Math.round(b.used * 100 / p.fairUse));
+    return '<h2>Your plan</h2>' +
+      card('<div class="rx-row"><b>AI Receptionist</b><span class="' + STATE[0] + '">' + STATE[1] + '</span></div><p>' + inr(p.monthly) + ' a month' +
+        (b.setupPaid ? '' : ' + ' + inr(p.setup) + ' setup once') + '</p>' + (b.paidUntil ? '<p>Paid until ' + esc(date(b.paidUntil)) + '</p>' : '')) +
+      card('<b>Replies this month</b><p><span class="rx-num">' + b.used.toLocaleString('en-IN') + '</span> of ' + p.fairUse.toLocaleString('en-IN') + '</p>' +
+        '<div class="rx-meter"><div style="width:' + width + '%"></div></div><p>If you go over, the bot keeps replying and we get in touch.</p>') +
+      (b.state === 'new' ? '' : problem(wa.error) + payButton(b.setupPaid ? 'Pay next month · ' + inr(b.due) : 'Pay ' + inr(b.due))) +
+      (b.payments.length ? card('<b>Payments</b>' + b.payments.map(function (x, i) {
+        return '<div class="rx-row rx-line"><span>' + esc(date(x.at)) + ' · ' + inr(x.amount) + '</span><button type="button" class="rx-link" data-act="receipt" data-v="' + i + '">Receipt</button></div>';
+      }).join('')) : '') +
+      '<p class="rx-note">Near the due date you see a reminder here, from 3 days before. The bot pauses ' + p.graceDays + ' days after a missed payment.</p>';
+  }
+  function receipt() {
+    var x = wa.billing.payments[wa.receipt];
+    return head('Payment receipt', 'receiptBack') + card('<b>HisaabNow AI Receptionist</b><p>' + esc((shopRec() || {}).name || '') + '</p><p>Date: ' + esc(date(x.at)) +
+      '</p><p>Amount: ' + inr(x.amount) + (x.setupFee ? ' (includes ' + inr(x.setupFee) + ' setup)' : '') + '</p><p>Transaction: ' + esc(x.txnid) +
+      '</p><p>Plan paid until ' + esc(date(x.paidUntil)) + '</p>');
+  }
+
+  /* The top of Overview: where this salon is on its way to a paid plan. */
+  function home() {
+    if (wa.state === 'idle' || wa.shopId !== (shopRec() || {}).shopId) load();
+    var b = wa.billing, c = wa.connection;
+    var note = returned && NOTICE[returned] ? '<div class="rx-note-box" role="status">' + NOTICE[returned] + '</div>' : '';
+    if (!b) return note + overview();
+    if (b.state === 'new' && !c) return note + (wa.started ? problem(wa.error) + setupSteps() : planScreen());
+    if (b.state === 'paused') return note + ended();
+    var top = note + (b.state === 'trial' ? trialBanner() : dueBanner()) + problem(wa.error);
+    return top + (c && c.live ? overview() : setupSteps());
+  }
+
   /* Wide screens show the list, the chat and the customer side by side. */
   function wideChats() {
     return '<div class="rx-cols"><div class="rx-col" data-col="list">' + chatList(true) + '</div><div class="rx-col" data-col="chat">' +
@@ -570,6 +685,13 @@
 
   function act(name, v) {
     if (name === 'reload') { load(); return render(); }
+    if (name === 'pay') return pay();
+    if (name === 'startSetup') { wa.started = true; return render(); }
+    if (name === 'setupConnect') { if (!wa.signup || !wa.signup.configId) return; tab = 'Settings'; wa.step = 'choose'; wa.error = ''; loadSdk(); return render(); }
+    if (name === 'setupTest') { tab = 'Settings'; return render(); }
+    if (name === 'metaPayment') return run('metaPayment');
+    if (name === 'receipt') { wa.receipt = +v; return render(); }
+    if (name === 'receiptBack') { wa.receipt = null; return render(); }
     if (name === 'choose') { wa.step = 'choose'; wa.error = ''; loadSdk(); return render(); }
     if (name === 'addInfo') { tab = 'Knowledge'; render(); return kn.data ? inboxAct('editInfo') : undefined; }
     if (name === 'back') { wa.step = ''; return render(); }
@@ -581,7 +703,7 @@
   }
 
   var VIEWS = {
-    Overview: function () { return overview(); },
+    Overview: function () { return home(); },
     Chats: function () {
       if (isWide()) return wideChats();
       return ib.phone ? (ib.side ? details() : thread()) : chatList();
@@ -598,11 +720,8 @@
     Analytics: function () { return empty('No data yet', 'Analytics use real conversations and bookings only.'); },
     Settings: function () {
       if (wa.state === 'idle' || wa.shopId !== (shopRec() || {}).shopId) load();
-      return whatsapp() +
-        PLANS.map(function (p) {
-          return card('<div class="rx-row"><b>' + p.name + '</b><b>₹' + p.price.toLocaleString('en-IN') + ' / month</b></div><p>' + p.features + '</p>');
-        }).join('') +
-        '<p class="rx-note">Provisional prices. Meta message charges are extra.</p>';
+      if (wa.billing && wa.billing.payments[wa.receipt]) return receipt();
+      return whatsapp() + yourPlan();
     }
   };
 
@@ -651,7 +770,7 @@
       if (!b) return;
       if (b.hasAttribute('data-close')) return close();
       if (b.dataset.tab) {
-        tab = b.dataset.tab; ib.phone = null; ib.thread = null; kn.edit = null; ib.error = '';
+        tab = b.dataset.tab; wa.receipt = null; returned = ''; ib.phone = null; ib.thread = null; kn.edit = null; ib.error = '';
         render();
         if (tab === 'Chats' || tab === 'Overview') refresh();
       }
@@ -728,6 +847,10 @@
       '#rx-ov .rx-col{display:flex;flex-direction:column;gap:10px;overflow:auto;padding:12px;min-height:0}#rx-ov .rx-col>*{flex:none}' +
       '#rx-ov .rx-col+.rx-col{border-left:1px solid #e8dfc8}#rx-ov .rx-side{background:#fff}#rx-ov .rx-col .rx-bar{margin-top:auto}' +
       '#rx-ov button.rx-chat.sel{border:2px solid #111}' +
+      '#rx-ov button.rx-dark{display:block;width:100%;background:#111;color:#fff;min-height:48px;margin-top:8px;font-size:15px}' +
+      '#rx-ov .rx-price{font-size:34px;font-weight:700}#rx-ov .rx-note-box{background:#fff1c9;color:#5a4400;border-radius:14px;padding:12px}#rx-ov .rx-note-box p{color:#5a4400}' +
+      '#rx-ov .rx-card.rx-now{border:2px solid #111}' +
+      '#rx-ov .rx-meter{height:10px;border-radius:6px;background:#efe8d6;margin-top:8px;overflow:hidden}#rx-ov .rx-meter div{height:10px;background:#111}' +
       '#rx-ov.rx-full .rx-wrap{min-height:100%;box-sizing:border-box}#rx-ov.rx-full .rx-body{flex:1}#rx-ov.rx-full .rx-bar{margin-top:auto}';
     document.head.appendChild(css);
     var sync = function () {
@@ -737,7 +860,13 @@
         if (el) el.style.display = show ? '' : 'none';
       });
       place();
+      if (returned && show && !reopened) {
+        reopened = true;
+        history.replaceState(null, '', location.pathname);
+        open();
+      }
     };
+    var reopened = false;
     sync();
     setInterval(sync, 1000);
     window.addEventListener('resize', place);
@@ -767,6 +896,6 @@
     });
   }
 
-  window.HNReceptionist = { open: open, close: close, plans: PLANS };
+  window.HNReceptionist = { open: open, close: close };
   if (on) mount();
 })();
