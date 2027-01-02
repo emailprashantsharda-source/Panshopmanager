@@ -121,6 +121,183 @@
     }, { config_id: wa.signup.configId, response_type: 'code', override_default_response_type: true, extras: extras });
   }
 
+  /* ── Chats and knowledge ──────────────────────────────────────────── */
+  var ib, kn;
+  function reset() {
+    var id = (shopRec() || {}).shopId;
+    ib = { shopId: id, chats: null, filter: 'all', phone: null, thread: null, draft: '', error: '', busy: false, loading: false };
+    kn = { shopId: id, data: null, edit: null, error: '', busy: false, loading: false };
+  }
+  function typing() { var el = document.activeElement; return !!el && el.id === 'rx-msg'; }
+  function refresh() {
+    var box = ib, phone = box.phone;
+    if (box.busy || box.loading) return;
+    box.loading = true;
+    call(phone ? 'thread' : 'chats', phone ? { phone: phone } : null).then(function (r) {
+      box.loading = false;
+      if (box !== ib) return;
+      if (box.phone !== phone) return refresh();
+      var next = phone ? r : r.chats, prev = phone ? box.thread : box.chats, before = prev && JSON.stringify(prev);
+      if (phone) box.thread = r; else box.chats = r.chats;
+      var failed = box.error && !box.thread && !box.chats;
+      if (JSON.stringify(next) !== before || failed) { box.error = ''; var old = before && JSON.parse(before);
+        render(!!phone && (!old || old.messages.length !== next.messages.length)); }
+    }, function (e) {
+      box.loading = false;
+      if (box !== ib) return;
+      var shown = phone ? box.thread : box.chats;
+      box.error = e.message || 'Please try again.';
+      if (!shown) render();
+    });
+  }
+  function chatAct(action, extra) {
+    var box = ib;
+    if (box.busy) return;
+    box.busy = true; box.error = ''; render();
+    var data = { phone: box.phone };
+    for (var k in extra || {}) data[k] = extra[k];
+    call(action, data).then(function (r) {
+      box.busy = false;
+      if (box !== ib || box.phone !== data.phone) return;
+      box.thread = r;
+      if (action === 'send') box.draft = '';
+      render(true);
+    }, function (e) {
+      box.busy = false;
+      if (box !== ib) return;
+      box.error = e.message || 'Please try again.';
+      render();
+    });
+  }
+  function loadKnowledge() {
+    var box = kn;
+    if (box.loading) return;
+    box.loading = true; box.error = '';
+    call('knowledge').then(function (r) { box.loading = false; if (box !== kn) return; box.data = r; render(); },
+      function (e) { box.loading = false; if (box !== kn) return; box.error = e.message || 'Please try again.'; render(); });
+  }
+  function saveKnowledge(patch) {
+    var box = kn;
+    if (box.busy) return;
+    box.busy = true; box.error = ''; render();
+    call('saveKnowledge', patch).then(function (r) { box.busy = false; if (box !== kn) return; box.data = r; box.edit = null; render(); },
+      function (e) { box.busy = false; if (box !== kn) return; box.error = e.message || 'Please try again.'; render(); });
+  }
+
+  function when(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    return d.toDateString() === new Date().toDateString()
+      ? d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+      : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  }
+  function who(c) { return esc(c.name || '+' + c.phone); }
+  function pill(c) {
+    if (c.needsHuman) return '<span class="rx-pill rx-need">Needs you</span>';
+    return c.yours ? '<span class="rx-pill rx-you">You are replying</span>' : '<span class="rx-pill rx-ai">AI replying</span>';
+  }
+  function problem(text) { return text ? '<p class="rx-err" role="alert">' + esc(text) + '</p>' : ''; }
+  function head(title, act) {
+    return '<div class="rx-row"><h1>' + title + '</h1><button type="button" class="rx-back" data-act="' + act + '">Back</button></div>';
+  }
+
+  function chatList() {
+    if (!ib.chats) {
+      return ib.error ? card('<b>Could not load chats</b>' + problem(ib.error) + link('chatReload', 'Try again')) : card('<p>Loading chats…</p>');
+    }
+    var need = ib.chats.filter(function (c) { return c.needsHuman; });
+    var rows = ib.filter === 'need' ? need : ib.chats;
+    var f = function (v, label) { return '<button type="button" class="rx-filter' + (ib.filter === v ? ' on' : '') + '" data-act="filter" data-v="' + v + '">' + label + '</button>'; };
+    return '<div class="rx-filters">' + f('all', 'All') + f('need', 'Needs you (' + need.length + ')') + '</div>' +
+      (rows.length ? rows.map(function (c) {
+        return '<button type="button" class="rx-card rx-chat" data-act="openChat" data-v="' + esc(c.phone) + '"><span class="rx-row"><b>' + who(c) + '</b><span>' + when(c.at) +
+          '</span></span><span class="rx-last">' + esc(c.lastText) + '</span>' + pill(c) + '</button>';
+      }).join('') : empty(ib.filter === 'need' ? 'Nothing needs you' : 'No chats yet', 'Customer messages will show here.')) +
+      '<p class="rx-note">Customers who ask for a person, complain, or want to cancel or reschedule show as Needs you.</p>';
+  }
+
+  function thread() {
+    var t = ib.thread;
+    if (!t) return head('Chat', 'chatBack') + (ib.error ? problem(ib.error) : '<p>Loading…</p>');
+    var c = t.chat, by = { ai: 'AI', you: 'You', phone: 'Phone' };
+    var msgs = t.messages.map(function (m) {
+      return '<div class="rx-msg' + (m.by === 'customer' ? '' : ' out') + '">' + esc(m.text) + (by[m.by] ? '<small>' + by[m.by] + '</small>' : '') + '</div>';
+    }).join('');
+    var bar;
+    if (c.yours) {
+      bar = (c.canReply
+        ? '<label for="rx-msg"><b>Your reply</b></label><div class="rx-send"><input id="rx-msg" maxlength="1000" autocomplete="off" placeholder="Type a message" value="' + esc(ib.draft) + '">' +
+          '<button type="button" class="rx-gold" data-act="send"' + (ib.busy ? ' disabled' : '') + '>Send</button></div>' +
+          '<p>You can reply for 24 hours after the customer\'s last message. After that only approved templates can be sent.</p>'
+        : '<p>The 24-hour reply window has closed. Only approved templates can be sent now.</p>') +
+        '<button type="button" class="rx-outline" data-act="giveBack"' + (ib.busy ? ' disabled' : '') + '>Give back to AI</button>';
+    } else {
+      bar = '<button type="button" class="rx-gold" data-act="takeover"' + (ib.busy ? ' disabled' : '') + '>Take over this chat</button>' +
+        '<p>The AI stops replying here until you give the chat back.</p>';
+    }
+    return head(who(c), 'chatBack') + '<div>' + pill(c) + '</div><div class="rx-msgs">' + msgs + '</div><div class="rx-bar">' + problem(ib.error) + bar + '</div>';
+  }
+
+  function knowledgeList() {
+    var d = kn.data;
+    if (!d) {
+      return kn.error ? card('<b>Could not load</b>' + problem(kn.error) + link('knReload', 'Try again')) : card('<p>Loading…</p>');
+    }
+    var s = services();
+    var svc = s.length ? s.map(function (p) {
+      var price = Number(p.price);
+      return '<div class="rx-row rx-line"><span>' + esc(p.name) + '</span><span>' + (price > 0 ? '₹' + price.toLocaleString('en-IN') : 'No price') + '</span></div>';
+    }).join('') : '<p>No services yet.</p>';
+    return '<p class="rx-note">The AI answers only from what is on this screen.</p>' +
+      card('<div class="rx-row"><b>Services and prices</b>' + link('services', 'Edit') + '</div>' + svc) +
+      card('<div class="rx-row"><b>Hours and address</b>' + link('editInfo', 'Edit') + '</div><p>' + esc(d.hours || 'Opening hours not added') + '</p><p>' + esc(d.address || 'Address not added') + '</p>') +
+      card('<b>Common questions</b>' + d.faqs.map(function (f, i) {
+        return '<div class="rx-row rx-line"><span>' + esc(f.q) + '</span><button type="button" class="rx-link" data-act="editFaq" data-v="' + i + '">Edit</button></div>';
+      }).join('') + gold('addFaq', 'Add a question', d.faqs.length >= 30));
+  }
+
+  function editor() {
+    var e = kn.edit, off = kn.busy ? ' disabled' : '';
+    var save = '<div class="rx-bar">' + problem(kn.error) + '<button type="button" class="rx-gold" data-act="save"' + off + '>' + (kn.busy ? 'Saving…' : 'Save') + '</button>' +
+      (e.index >= 0 ? '<button type="button" class="rx-link" data-act="deleteFaq"' + off + '>Delete question</button>' : '') + '</div>';
+    if (e.type === 'info') {
+      return head('Hours and address', 'knBack') + '<label for="rx-hours"><b>Opening hours</b></label><input id="rx-hours" data-f="hours" maxlength="200" placeholder="10 AM to 8 PM, Tuesday closed" value="' + esc(e.hours) + '">' +
+        '<label for="rx-addr"><b>Shop address</b></label><textarea id="rx-addr" data-f="address" rows="4" maxlength="300">' + esc(e.address) + '</textarea>' + save;
+    }
+    return head(e.index >= 0 ? 'Edit question' : 'Add a question', 'knBack') +
+      '<label for="rx-q"><b>Customer asks</b></label><input id="rx-q" data-f="q" maxlength="200" placeholder="Do you do bridal makeup?" value="' + esc(e.q) + '">' +
+      '<label for="rx-a"><b>AI should answer</b></label><textarea id="rx-a" data-f="a" rows="5" maxlength="500" placeholder="Write the answer in your own words">' + esc(e.a) + '</textarea>' +
+      '<p class="rx-note">Write in English. If a question is not covered here, the AI tells the customer the team will reply, and marks the chat Needs you.</p>' + save;
+  }
+
+  function inboxAct(name, v) {
+    if (name === 'filter') { ib.filter = v; return render(); }
+    if (name === 'openChat') { ib.phone = v; ib.thread = null; ib.draft = ''; ib.error = ''; render(); return refresh(); }
+    if (name === 'chatBack') { ib.phone = null; ib.thread = null; ib.error = ''; render(); return refresh(); }
+    if (name === 'chatReload') { ib.error = ''; render(); return refresh(); }
+    if (name === 'takeover' || name === 'giveBack') return chatAct(name);
+    if (name === 'send') return ib.draft.trim() ? chatAct('send', { text: ib.draft }) : undefined;
+    if (name === 'knReload') { loadKnowledge(); return render(); }
+    if (name === 'services') { close(); return window.App && App.nav && App.nav('catalog'); }
+    var d = kn.data;
+    if (name === 'knBack') { kn.edit = null; kn.error = ''; return render(); }
+    if (!d) return;
+    if (name === 'editInfo') { kn.edit = { type: 'info', hours: d.hours, address: d.address }; kn.error = ''; return render(); }
+    if (name === 'addFaq') { kn.edit = { type: 'faq', index: -1, q: '', a: '' }; kn.error = ''; return render(); }
+    if (name === 'editFaq') { var f = d.faqs[+v]; if (!f) return; kn.edit = { type: 'faq', index: +v, q: f.q, a: f.a }; kn.error = ''; return render(); }
+    var e = kn.edit;
+    if (!e) return;
+    if (name === 'save') {
+      if (e.type === 'info') return saveKnowledge({ hours: e.hours, address: e.address });
+      var list = d.faqs.slice();
+      list[e.index >= 0 ? e.index : list.length] = { q: e.q, a: e.a };
+      return saveKnowledge({ faqs: list });
+    }
+    if (name === 'deleteFaq' && window.confirm('Delete this question?')) {
+      return saveKnowledge({ faqs: d.faqs.filter(function (_, i) { return i !== e.index; }) });
+    }
+  }
+
   function err() { return wa.error ? '<p class="rx-err">' + esc(wa.error) + '</p>' : ''; }
   function gold(act, label, off) {
     return '<button type="button" class="rx-gold" data-act="' + act + '"' + (off || wa.busy ? ' disabled' : '') + '>' + label + '</button>';
@@ -157,24 +334,26 @@
         '<button type="button" class="rx-fb" data-act="facebook"' + (window.FB && !wa.busy ? '' : ' disabled') + '>' +
           (wa.busy ? 'Connecting…' : window.FB ? 'Continue with Facebook' : 'Loading Facebook…') + '</button>' + link('back', 'Back');
     }
-    var shop = shopRec() || {};
+    if (!kn.data && !kn.error) loadKnowledge();
+    var info = kn.data || {};
     var ready = !!(wa.signup && wa.signup.configId);
     return card('<span class="rx-pill">Not connected</span><h2>Let customers book on WhatsApp</h2>' +
         '<p>The receptionist answers with your services and prices, and adds bookings to Appointments.</p>' +
         gold('choose', 'Connect WhatsApp', !ready) + (ready ? '' : '<p>Connecting is not switched on yet.</p>')) +
-      card('<b>Before you start</b>' + check('Services added', services().length > 0) + check('Opening hours', !!shop.openingHours) +
-        check('Shop address', !!shop.shopAddress, 'address') + '<p>You also need a Facebook login and the salon\'s phone with you for a code.</p>');
+      card('<b>Before you start</b>' + check('Services added', services().length > 0) + check('Opening hours', !!info.hours, 'addInfo') +
+        check('Shop address', !!info.address, 'addInfo') + '<p>You also need a Facebook login and the salon\'s phone with you for a code.</p>');
   }
 
-  function act(name) {
+  function act(name, v) {
     if (name === 'reload') { load(); return render(); }
     if (name === 'choose') { wa.step = 'choose'; wa.error = ''; loadSdk(); return render(); }
-    if (name === 'address') { close(); return window.App && App.openEditShopAddress && App.openEditShopAddress(); }
+    if (name === 'addInfo') { tab = 'Knowledge'; render(); return kn.data ? inboxAct('editInfo') : undefined; }
     if (name === 'back') { wa.step = ''; return render(); }
     if (name === 'facebook') return facebook();
     if (name === 'testPhone') return run('testPhone', { phone: (document.getElementById('rx-phone') || {}).value });
     if (name === 'goLive' && window.confirm('Turn on replies for all customers?')) return run('goLive');
-    if (name === 'disconnect' && window.confirm('Disconnect WhatsApp? The receptionist will stop replying.')) return run('disconnect');
+    if (name === 'disconnect') return window.confirm('Disconnect WhatsApp? The receptionist will stop replying.') ? run('disconnect') : undefined;
+    return inboxAct(name, v);
   }
 
   var VIEWS = {
@@ -182,7 +361,7 @@
       return card('<b>' + waBookings().length + '</b><p>Appointments booked on WhatsApp</p>') +
         empty('No conversations yet', 'Figures appear after your WhatsApp number is connected.');
     },
-    Chats: function () { return empty('No chats yet', 'Customer messages will show here once WhatsApp is connected.'); },
+    Chats: function () { return ib.phone ? thread() : chatList(); },
     Bookings: function () {
       var b = waBookings();
       if (!b.length) return empty('No WhatsApp bookings yet', 'Bookings made by the AI will also appear in Appointments.');
@@ -191,12 +370,8 @@
       }).join('');
     },
     Knowledge: function () {
-      var s = services();
-      if (!s.length) return empty('No services found', 'Add services in HisaabNow and they will show here.');
-      return '<p class="rx-note">From your HisaabNow shop. Edit them in Services.</p>' + s.map(function (p) {
-        var price = Number(p.price);
-        return card('<div class="rx-row"><b>' + esc(p.name) + '</b><b>' + (price > 0 ? '₹' + price.toLocaleString('en-IN') : 'No price') + '</b></div>');
-      }).join('');
+      if (!kn.data && !kn.error) loadKnowledge();
+      return kn.edit ? editor() : knowledgeList();
     },
     Automations: function () { return empty('Reminders and follow-ups', 'Not available yet.'); },
     Analytics: function () { return empty('No data yet', 'Analytics use real conversations and bookings only.'); },
@@ -210,13 +385,22 @@
     }
   };
 
-  function render() {
+  function render(toEnd) {
     var el = document.getElementById('rx-ov');
     if (!el) return;
+    if (ib.shopId !== (shopRec() || {}).shopId) reset();
+    var focused = typing(), top = el.scrollTop;
+    var full = (tab === 'Chats' && ib.phone) || (tab === 'Knowledge' && kn.edit);
+    el.querySelector('.rx-head').style.display = full ? 'none' : '';
+    el.querySelector('.rx-tabs').style.display = full ? 'none' : '';
+    el.classList.toggle('rx-full', !!full); // bottom buttons sit at the foot of the screen
     el.querySelector('.rx-tabs').innerHTML = TABS.map(function (t) {
       return '<button type="button" data-tab="' + t + '"' + (t === tab ? ' class="on"' : '') + '>' + t + '</button>';
     }).join('');
     el.querySelector('.rx-body').innerHTML = VIEWS[tab]();
+    el.scrollTop = toEnd === true ? el.scrollHeight : top;
+    var msg = focused && el.querySelector('#rx-msg');
+    if (msg) { msg.focus(); msg.setSelectionRange(msg.value.length, msg.value.length); }
   }
   function close() { var el = document.getElementById('rx-ov'); if (el) el.remove(); }
   function open() {
@@ -224,23 +408,39 @@
     if (!ready()) return;
     tab = 'Overview';
     wa.state = 'idle';
+    reset();
     var el = document.createElement('div');
     el.id = 'rx-ov';
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'WhatsApp AI Receptionist');
-    el.innerHTML = '<div class="rx-wrap"><div class="rx-row"><h1>AI Receptionist</h1><button type="button" data-close>Close</button></div><div class="rx-tabs"></div><div class="rx-body"></div></div>';
+    el.innerHTML = '<div class="rx-wrap"><div class="rx-row rx-head"><h1>AI Receptionist</h1><button type="button" data-close>Close</button></div><div class="rx-tabs"></div><div class="rx-body"></div></div>';
     el.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
       if (b.hasAttribute('data-close')) return close();
-      if (b.dataset.tab) { tab = b.dataset.tab; render(); }
-      if (b.dataset.act) act(b.dataset.act);
+      if (b.dataset.tab) {
+        tab = b.dataset.tab; ib.phone = null; ib.thread = null; kn.edit = null; ib.error = '';
+        render();
+        if (tab === 'Chats') refresh();
+      }
+      if (b.dataset.act) act(b.dataset.act, b.dataset.v);
     });
     el.addEventListener('change', function (e) {
       if (e.target.name === 'rx-num') wa.existing = e.target.value === 'old';
     });
+    el.addEventListener('input', function (e) {
+      if (e.target.id === 'rx-msg') ib.draft = e.target.value;
+      if (e.target.dataset.f && kn.edit) kn.edit[e.target.dataset.f] = e.target.value;
+    });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.id === 'rx-msg') inboxAct('send');
+    });
     document.body.appendChild(el);
     render();
+    var timer = setInterval(function () {
+      if (!el.isConnected) return clearInterval(timer);
+      if (tab === 'Chats' && !document.hidden) refresh();
+    }, 8000);
   }
 
   function mount() {
@@ -261,7 +461,19 @@
       '#rx-ov button.rx-fb{background:#1459c9;color:#fff;padding:14px}#rx-ov button.rx-outline{display:block;width:100%;border:1px solid #111;margin-top:8px}' +
       '#rx-ov button.rx-link{text-decoration:underline;color:#6b5310}' +
       '#rx-ov input[type=tel]{box-sizing:border-box;width:100%;padding:12px;margin-top:8px;border:1px solid #d8cfb5;border-radius:10px;font-size:16px}' +
-      '#rx-ov .rx-opt{display:flex;gap:10px;cursor:pointer}#rx-ov .rx-err{color:#9b1c1c}';
+      '#rx-ov .rx-opt{display:flex;gap:10px;cursor:pointer}#rx-ov .rx-err{color:#9b1c1c}' +
+      '#rx-ov .rx-filters{display:flex;gap:8px}#rx-ov button.rx-filter{border:1px solid #d9d2c0;background:#fff;min-height:44px}#rx-ov button.rx-filter.on{background:#111;color:#fff}' +
+      '#rx-ov button.rx-chat{display:flex;flex-direction:column;gap:4px;text-align:left;font-weight:400;font-size:14px;align-items:stretch}' +
+      '#rx-ov .rx-last{color:#5c5648;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#rx-ov .rx-chat .rx-pill{align-self:flex-start}' +
+      '#rx-ov .rx-need{background:#fbe4e0;color:#8f1d12}#rx-ov .rx-ai{background:#e2f1e8;color:#0b5a32}#rx-ov .rx-you{background:#111;color:#fff}' +
+      '#rx-ov button.rx-back{border:1px solid #d9d2c0;background:#fff;min-height:44px}' +
+      '#rx-ov .rx-msgs{display:flex;flex-direction:column;gap:8px}#rx-ov .rx-msg{align-self:flex-start;max-width:80%;background:#fff;border:1px solid #ece5d3;border-radius:14px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}' +
+      '#rx-ov .rx-msg.out{align-self:flex-end;background:#f3e6bc;border-color:#f3e6bc}#rx-ov .rx-msg small{display:block;color:#4f4a3d;font-size:12px}' +
+      '#rx-ov .rx-bar{position:sticky;bottom:0;background:#FBF7EE;padding:10px 0;display:flex;flex-direction:column;gap:8px}' +
+      '#rx-ov .rx-send{display:flex;gap:8px}#rx-ov .rx-send input{flex:1;min-width:0}#rx-ov .rx-send button.rx-gold{width:auto;margin:0}' +
+      '#rx-ov input:not([type=tel]):not([type=radio]),#rx-ov textarea{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d8cfb5;border-radius:12px;font:16px/1.45 system-ui,sans-serif;background:#fff;color:#111}' +
+      '#rx-ov .rx-line{margin-top:6px}' +
+      '#rx-ov.rx-full .rx-wrap{min-height:100%;box-sizing:border-box}#rx-ov.rx-full .rx-body{flex:1}#rx-ov.rx-full .rx-bar{margin-top:auto}';
     document.head.appendChild(css);
     var b = document.createElement('button');
     b.type = 'button';
