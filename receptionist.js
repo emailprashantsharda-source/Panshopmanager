@@ -119,6 +119,19 @@
     b.textContent = 'AI Receptionist';
     b.addEventListener('click', open);
     document.body.appendChild(b);
+    var sync = function () { b.style.display = ready() ? '' : 'none'; };
+    sync();
+    setInterval(sync, 1000);
+  }
+
+  /* Only for a shop that has finished signing in and setup. */
+  function ready() {
+    var shop = null;
+    try { shop = window.MShop && MShop.getActive && MShop.getActive(); } catch (e) {}
+    return !!shop && !['login-screen', 'pg-onboarding', 'hnd-onb'].some(function (id) {
+      var el = document.getElementById(id);
+      return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    });
   }
 
   window.HNReceptionist = { open: open, close: close, plans: PLANS };
