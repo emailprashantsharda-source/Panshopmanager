@@ -125,13 +125,13 @@
   var ib, kn, au;
   function reset() {
     var id = (shopRec() || {}).shopId;
-    ib = { shopId: id, chats: null, filter: 'all', phone: null, thread: null, draft: '', error: '', busy: false, loading: false };
+    ib = { shopId: id, chats: null, filter: 'all', phone: null, thread: null, draft: '', error: '', busy: false, loading: false, q: '', note: '', details: null, detailsError: '', detailsBusy: false, side: false };
     kn = { shopId: id, data: null, edit: null, error: '', busy: false, loading: false };
     au = { shopId: id, data: null, error: '', busy: false, loading: false };
   }
-  function typing() { var el = document.activeElement; return !!el && el.id === 'rx-msg'; }
-  function refresh() {
+    function refresh() {
     var box = ib, phone = box.phone;
+    if (isWide() && tab === 'Chats') return refreshWide();
     if (box.busy || box.loading) return;
     box.loading = true;
     call(phone ? 'thread' : 'chats', phone ? { phone: phone } : null).then(function (r) {
@@ -149,6 +149,27 @@
       var shown = phone ? box.thread : box.chats;
       box.error = e.message || 'Please try again.';
       if (!shown) render();
+    });
+  }
+  /* The wide layout needs the list and the open chat together. */
+  function refreshWide() {
+    var box = ib, phone = box.phone;
+    if (box.busy || box.loading) return;
+    box.loading = true;
+    Promise.all([call('chats'), phone ? call('thread', { phone: phone }) : null]).then(function (r) {
+      box.loading = false;
+      if (box !== ib) return;
+      if (box.phone !== phone) return refresh();
+      var before = JSON.stringify([box.chats, box.thread]), count = box.thread ? box.thread.messages.length : 0;
+      box.chats = r[0].chats;
+      if (r[1]) box.thread = r[1];
+      var failed = !!box.error && !box.busy;
+      if (JSON.stringify([box.chats, box.thread]) !== before || failed) { box.error = ''; render(!!r[1] && r[1].messages.length !== count); }
+    }, function (e) {
+      box.loading = false;
+      if (box !== ib) return;
+      box.error = e.message || 'Please try again.';
+      if (!box.chats || (phone && !box.thread)) render();
     });
   }
   function chatAct(action, extra) {
@@ -237,24 +258,68 @@
     return '<div class="rx-row"><h1>' + title + '</h1><button type="button" class="rx-back" data-act="' + act + '">Back</button></div>';
   }
 
-  function chatList() {
+  /* Bookings, customers and staff are read from the app's own records. */
+  function ten(v) { return String(v || '').replace(/\D/g, '').slice(-10); }
+  function day(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function today() { return day(new Date()); }
+  function cancelled(a) { return a.status === 'cancelled' || a.type === 'cancelled'; }
+  function clock(t) { var p = String(t || '').split(':'), h = +p[0]; return isNaN(h) || p.length < 2 ? String(t || '') : (h % 12 || 12) + ':' + p[1] + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function dayName(d) {
+    var n = new Date(); if (d === day(n)) return 'Today';
+    n.setDate(n.getDate() + 1); if (d === day(n)) return 'Tomorrow';
+    var x = new Date(d + 'T00:00:00');
+    return isNaN(x) ? String(d || '') : x.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+  function byTime(x, y) { return (x.date + x.time) < (y.date + y.time) ? -1 : 1; }
+  function apptsOf(phone) {
+    var p = ten(phone), ids = {};
+    list('customers').forEach(function (c) { if (ten(c.phone) === p) ids[c.id] = true; });
+    return list('appts').filter(function (a) { return !a.kind && (ten(a.cph || a.phone) === p || (a.cid && ids[a.cid])); }).sort(byTime);
+  }
+  function leadOf(c) { return c.lead || (apptsOf(c.phone).some(function (a) { return !cancelled(a); }) ? 'booked' : 'new'); }
+  function isLead(c) { var l = leadOf(c); return l === 'new' || l === 'interested'; }
+
+  var LEAD_NAMES = { new: 'New', interested: 'Interested', booked: 'Booked', lost: 'Lost' };
+  var FILTERS = {
+    all: ['All', function () { return true; }],
+    need: ['Needs you', function (c) { return c.needsHuman; }],
+    leads: ['Leads', isLead],
+    mine: ['Assigned', function (c) { return !!c.assigneeName; }]
+  };
+  function rowPill(c) {
+    if (ib.filter !== 'leads' && (c.needsHuman || c.yours || !isLead(c))) return pill(c);
+    var l = leadOf(c);
+    return '<span class="rx-pill rx-wait">' + (ib.filter === 'leads' ? LEAD_NAMES[l] : l === 'new' ? 'New lead' : 'Interested') + '</span>';
+  }
+
+  function chatList(wide) {
     if (!ib.chats) {
       return ib.error ? card('<b>Could not load chats</b>' + problem(ib.error) + link('chatReload', 'Try again')) : card('<p>Loading chats…</p>');
     }
-    var need = ib.chats.filter(function (c) { return c.needsHuman; });
-    var rows = ib.filter === 'need' ? need : ib.chats;
-    var f = function (v, label) { return '<button type="button" class="rx-filter' + (ib.filter === v ? ' on' : '') + '" data-act="filter" data-v="' + v + '">' + label + '</button>'; };
-    return '<div class="rx-filters">' + f('all', 'All') + f('need', 'Needs you (' + need.length + ')') + '</div>' +
+    var q = wide ? ib.q.trim().toLowerCase() : '';
+    var rows = ib.chats.filter(FILTERS[ib.filter][1]).filter(function (c) {
+      return !q || (c.name + ' ' + c.phone).toLowerCase().indexOf(q) >= 0;
+    });
+    var filters = Object.keys(FILTERS).map(function (k) {
+      var n = k === 'need' ? ' (' + ib.chats.filter(FILTERS.need[1]).length + ')' : '';
+      return '<button type="button" class="rx-filter' + (ib.filter === k ? ' on' : '') + '" data-act="filter" data-v="' + k + '">' + FILTERS[k][0] + n + '</button>';
+    }).join('');
+    return '<div class="rx-filters">' + filters + '</div>' +
+      (wide ? '<input id="rx-search" aria-label="Search chats" placeholder="Search name or number" autocomplete="off" value="' + esc(ib.q) + '">' : '') +
       (rows.length ? rows.map(function (c) {
-        return '<button type="button" class="rx-card rx-chat" data-act="openChat" data-v="' + esc(c.phone) + '"><span class="rx-row"><b>' + who(c) + '</b><span>' + when(c.at) +
-          '</span></span><span class="rx-last">' + esc(c.lastText) + '</span>' + pill(c) + '</button>';
-      }).join('') : empty(ib.filter === 'need' ? 'Nothing needs you' : 'No chats yet', 'Customer messages will show here.')) +
-      '<p class="rx-note">Customers who ask for a person, complain, or want to change a booking less than 2 hours before it show as Needs you.</p>';
+        var owner = c.assigneeName ? 'Assigned: ' + esc(c.assigneeName) : ib.filter === 'leads' ? 'Nobody yet' : '';
+        return '<button type="button" class="rx-card rx-chat' + (wide && ib.phone === c.phone ? ' sel' : '') + '" data-act="openChat" data-v="' + esc(c.phone) +
+          '"><span class="rx-row"><b>' + who(c) + '</b><span>' + when(c.at) + '</span></span><span class="rx-last">' + esc(c.lastText) + '</span><span class="rx-tags">' +
+          rowPill(c) + (owner ? '<small>' + owner + '</small>' : '') + '</span></button>';
+      }).join('') : empty(ib.filter === 'all' ? (q ? 'No chats match' : 'No chats yet') : 'Nothing here', 'Customer messages will show here.')) +
+      '<p class="rx-note">' + (ib.filter === 'leads' ? 'A lead is someone who messaged and has not booked. Booking marks them Booked automatically.'
+        : 'Customers who ask for a person, complain, or want to change a booking less than 2 hours before it show as Needs you.') + '</p>';
   }
 
-  function thread() {
+  function thread(wide) {
     var t = ib.thread;
-    if (!t) return head('Chat', 'chatBack') + (ib.error ? problem(ib.error) : '<p>Loading…</p>');
+    var title = function (name) { return wide ? '<h1>' + name + '</h1>' : head(name, 'chatBack'); };
+    if (!t) return title('Chat') + (ib.error ? problem(ib.error) : '<p>Loading…</p>');
     var c = t.chat, by = { ai: 'AI', you: 'You', phone: 'Phone' };
     var msgs = t.messages.map(function (m) {
       return '<div class="rx-msg' + (m.by === 'customer' ? '' : ' out') + '">' + esc(m.text) + (by[m.by] ? '<small>' + by[m.by] + '</small>' : '') + '</div>';
@@ -271,8 +336,112 @@
       bar = '<button type="button" class="rx-gold" data-act="takeover"' + (ib.busy ? ' disabled' : '') + '>Take over this chat</button>' +
         '<p>The AI stops replying here until you give the chat back.</p>';
     }
-    return head(who(c), 'chatBack') + '<div>' + pill(c) + '</div><div class="rx-msgs">' + msgs + '</div><div class="rx-bar">' + problem(ib.error) + bar + '</div>';
+    return title(who(c)) + '<div class="rx-row">' + pill(c) + (wide ? '' : link('details', 'Customer details')) + '</div><div class="rx-msgs">' + msgs +
+      '</div><div class="rx-bar">' + problem(ib.error) + bar + '</div>';
   }
+
+  function options(items, chosen) {
+    return items.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === chosen ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
+  }
+  function details(wide) {
+    var top = wide ? '' : head('Customer details', 'detailsBack');
+    var d = ib.details;
+    if (!d || d.chat.phone !== ib.phone) {
+      return top + (ib.detailsError ? problem(ib.detailsError) + link('detailsReload', 'Try again') : '<p>Loading…</p>');
+    }
+    var c = d.chat, all = apptsOf(c.phone), now = today();
+    var visits = all.filter(function (a) { return !cancelled(a) && a.date < now; }).length;
+    var next = all.filter(function (a) { return !cancelled(a) && a.date >= now; });
+    var staff = list('staff').filter(function (s) { return s.active !== false && !s.left && !s.archived; }).map(function (s) { return [String(s.id), s.name || 'Staff']; });
+    if (c.assigneeId && !staff.some(function (s) { return s[0] === c.assigneeId; })) staff.push([c.assigneeId, c.assigneeName]);
+    return top + card('<b>' + who(c) + '</b><p>+' + esc(c.phone) + ' · ' + visits + (visits === 1 ? ' past visit' : ' past visits') + '</p>') +
+      '<label for="rx-assign"><b>Assigned to</b></label><select id="rx-assign">' + options([['', 'Nobody']].concat(staff), c.assigneeId) + '</select>' +
+      '<label for="rx-lead"><b>Lead status</b></label><select id="rx-lead">' +
+        options(Object.keys(LEAD_NAMES).map(function (k) { return [k, LEAD_NAMES[k]]; }), leadOf(c)) + '</select>' +
+      card('<b>Bookings</b>' + (next.length ? next.map(function (a) {
+        return '<p>' + esc(a.svc || a.service || 'Service') + ' · ' + esc(dayName(a.date)) + ' · ' + esc(clock(a.time)) + '</p>'; }).join('') : '<p>No upcoming bookings</p>')) +
+      '<b>Notes</b>' + d.notes.map(function (n) {
+        return '<div class="rx-quote">' + esc(n.text) + '<small>You · ' + when(n.at) + '</small></div>'; }).join('') +
+      '<textarea id="rx-note-text" rows="3" maxlength="500" aria-label="Add a note" placeholder="Add a note. The customer never sees this.">' + esc(ib.note) + '</textarea>' +
+      problem(ib.detailsError) + '<button type="button" class="' + (wide ? 'rx-outline' : 'rx-gold') + '" data-act="addNote"' + (ib.detailsBusy ? ' disabled' : '') + '>Save note</button>';
+  }
+
+  function loadDetails(action, extra) {
+    var box = ib, phone = box.phone;
+    if (!phone || box.detailsBusy) return;
+    box.detailsBusy = true; box.detailsError = '';
+    var data = { phone: phone };
+    for (var k in extra || {}) data[k] = extra[k];
+    call(action || 'customer', data).then(function (r) {
+      box.detailsBusy = false;
+      if (box !== ib) return;
+      if (box.phone !== phone) return loadDetails();
+      box.details = r;
+      if (action === 'addNote') box.note = '';
+      if (box.thread) box.thread.chat = r.chat;
+      (box.chats || []).forEach(function (c, i) { if (c.phone === phone) box.chats[i] = r.chat; });
+      render();
+    }, function (e) {
+      box.detailsBusy = false;
+      if (box !== ib) return;
+      if (box.phone !== phone) return loadDetails();
+      box.detailsError = e.message || 'Please try again.';
+      render();
+    });
+  }
+
+  /* Overview and Bookings */
+  function stat(n, label) { return card('<div class="rx-num">' + n + '</div><p>' + label + '</p>'); }
+  function overview() {
+    var chats = ib.chats, now = today();
+    var todays = chats ? chats.filter(function (c) { return day(new Date(c.at)) === now; }).length : '…';
+    if (chats && todays === 50) todays = '50+';
+    var made = waBookings().filter(function (a) { return a.createdAt && day(new Date(a.createdAt)) === now; }).length;
+    var need = chats ? chats.filter(FILTERS.need[1]) : [];
+    var next = waBookings().filter(function (a) { return a.date >= now; }).sort(byTime).slice(0, 3);
+    return '<h2>Today</h2><div class="rx-grid">' + stat(todays, 'Chats') + stat(made, 'Bookings made on WhatsApp') +
+      stat(chats ? chats.filter(function (c) { return leadOf(c) === 'new'; }).length : '…', 'New leads') +
+      stat(chats ? need.length : '…', 'Chats that need you') + '</div>' + problem(!chats && ib.error) +
+      card('<b>Needs you</b>' + (need.length ? need.slice(0, 3).map(function (c) {
+        return '<div class="rx-row"><p>' + who(c) + '<br>' + esc(c.lastText) + '</p><button type="button" class="rx-filter on" data-act="goChat" data-v="' + esc(c.phone) + '">Open</button></div>';
+      }).join('') : '<p>Nothing right now</p>')) +
+      card('<b>Next appointments</b>' + (next.length ? next.map(function (a) {
+        return '<p>' + esc(dayName(a.date)) + ' · ' + esc(clock(a.time)) + ' · ' + esc(a.name) + '<br>' + esc(a.svc) + '</p>';
+      }).join('') : '<p>No upcoming WhatsApp bookings</p>'));
+  }
+
+  var bookView = 'upcoming';
+  function bookings() {
+    var now = today();
+    var all = list('appts').filter(function (a) { return a.source === 'whatsapp'; }).sort(byTime);
+    var rows = all.filter(function (a) {
+      if (bookView === 'cancelled') return cancelled(a);
+      return !cancelled(a) && (bookView === 'past' ? a.date < now : a.date >= now);
+    });
+    if (bookView !== 'upcoming') rows.reverse();
+    var tabs = [['upcoming', 'Upcoming'], ['past', 'Past'], ['cancelled', 'Cancelled']].map(function (t) {
+      return '<button type="button" class="rx-filter' + (bookView === t[0] ? ' on' : '') + '" data-act="bookView" data-v="' + t[0] + '">' + t[1] + '</button>';
+    }).join('');
+    var last = '';
+    return '<div class="rx-filters">' + tabs + '</div>' + (rows.length ? rows.map(function (a) {
+      var heading = a.date === last ? '' : '<h2>' + esc(dayName(a.date)) + '</h2>';
+      last = a.date;
+      var st = cancelled(a) ? ['rx-need', 'Cancelled'] : a.custConfirmedAt ? ['rx-ai', 'Confirmed'] : ['rx-wait', 'Booked'];
+      var p = ten(a.cph || a.phone);
+      return heading + '<button type="button" class="rx-card rx-chat" data-act="goChat" data-v="' + (p.length === 10 ? '91' + p : '') + '"><span class="rx-row"><b>' +
+        esc(clock(a.time)) + ' · ' + esc(a.name) + '</b><span class="rx-pill ' + st[0] + '">' + st[1] + '</span></span><span class="rx-last">' + esc(a.svc) +
+        (a.movedBy === 'customer' ? ' · rescheduled' : '') + '</span></button>';
+    }).join('') : empty(bookView === 'upcoming' ? 'No upcoming WhatsApp bookings' : 'Nothing here', 'Bookings made by the AI will show here.')) +
+      '<p class="rx-note">Tap a booking to open the chat. Changes also show in Appointments.</p>';
+  }
+
+  /* Wide screens show the list, the chat and the customer side by side. */
+  function wideChats() {
+    return '<div class="rx-cols"><div class="rx-col" data-col="list">' + chatList(true) + '</div><div class="rx-col" data-col="chat">' +
+      (ib.phone ? thread(true) : empty('Pick a chat', 'Choose a customer on the left.')) + '</div><div class="rx-col rx-side" data-col="side">' +
+      (ib.phone ? details(true) : '') + '</div></div>';
+  }
+  function isWide() { var el = document.getElementById('rx-ov'); return !!el && el.clientWidth >= 900; }
 
   function knowledgeList() {
     var d = kn.data;
@@ -310,8 +479,18 @@
 
   function inboxAct(name, v) {
     if (name === 'filter') { ib.filter = v; return render(); }
-    if (name === 'openChat') { ib.phone = v; ib.thread = null; ib.draft = ''; ib.error = ''; render(); return refresh(); }
+    if (name === 'openChat' || name === 'goChat') {
+      if (!v) return;
+      if (name === 'goChat') { tab = 'Chats'; ib.filter = 'all'; ib.q = ''; }
+      ib.phone = v; ib.thread = null; ib.draft = ''; ib.note = ''; ib.details = null; ib.detailsError = ''; ib.side = false; ib.error = '';
+      render(); if (isWide()) loadDetails(); return refresh();
+    }
     if (name === 'chatBack') { ib.phone = null; ib.thread = null; ib.error = ''; render(); return refresh(); }
+    if (name === 'details') { ib.side = true; ib.details = null; render(); return loadDetails(); }
+    if (name === 'detailsBack') { ib.side = false; return render(true); }
+    if (name === 'detailsReload') { ib.detailsError = ''; loadDetails(); return render(); }
+    if (name === 'addNote') return ib.note.trim() ? loadDetails('addNote', { text: ib.note }) : undefined;
+    if (name === 'bookView') { bookView = v; return render(); }
     if (name === 'chatReload') { ib.error = ''; render(); return refresh(); }
     if (name === 'takeover' || name === 'giveBack') return chatAct(name);
     if (name === 'send') return ib.draft.trim() ? chatAct('send', { text: ib.draft }) : undefined;
@@ -402,18 +581,12 @@
   }
 
   var VIEWS = {
-    Overview: function () {
-      return card('<b>' + waBookings().length + '</b><p>Appointments booked on WhatsApp</p>') +
-        empty('No conversations yet', 'Figures appear after your WhatsApp number is connected.');
+    Overview: function () { return overview(); },
+    Chats: function () {
+      if (isWide()) return wideChats();
+      return ib.phone ? (ib.side ? details() : thread()) : chatList();
     },
-    Chats: function () { return ib.phone ? thread() : chatList(); },
-    Bookings: function () {
-      var b = waBookings();
-      if (!b.length) return empty('No WhatsApp bookings yet', 'Bookings made by the AI will also appear in Appointments.');
-      return b.map(function (a) {
-        return card('<b>' + esc(a.svc) + '</b><p>' + esc(a.date) + ' · ' + esc(a.time) + ' · ' + esc(a.name) + '</p>');
-      }).join('');
-    },
+    Bookings: function () { return bookings(); },
     Knowledge: function () {
       if (!kn.data && !kn.error) loadKnowledge();
       return kn.edit ? editor() : knowledgeList();
@@ -437,18 +610,29 @@
     var el = document.getElementById('rx-ov');
     if (!el) return;
     if (ib.shopId !== (shopRec() || {}).shopId) reset();
-    var focused = typing(), top = el.scrollTop;
-    var full = (tab === 'Chats' && ib.phone) || (tab === 'Knowledge' && kn.edit);
-    el.querySelector('.rx-head').style.display = full ? 'none' : '';
+    /* Redrawing must not throw away what the person is typing or where they scrolled to. */
+    var at = document.activeElement, keep = at && el.contains(at) && at.id, sel = null;
+    try { if (keep && at.selectionStart != null) sel = [at.selectionStart, at.selectionEnd]; } catch (e) {}
+    var top = el.scrollTop, cols = {};
+    el.querySelectorAll('[data-col]').forEach(function (c) { cols[c.dataset.col] = c.scrollTop; });
+    var wide = tab === 'Chats' && isWide();
+    var full = !wide && ((tab === 'Chats' && ib.phone) || (tab === 'Knowledge' && kn.edit));
+    var side = document.querySelector('.hnd-sb');
+    el.querySelector('.rx-head').style.display = full || (wide && side && side.getClientRects().length) ? 'none' : '';
     el.querySelector('.rx-tabs').style.display = full ? 'none' : '';
     el.classList.toggle('rx-full', !!full); // bottom buttons sit at the foot of the screen
+    el.classList.toggle('rx-wide', wide);
     el.querySelector('.rx-tabs').innerHTML = TABS.map(function (t) {
       return '<button type="button" data-tab="' + t + '"' + (t === tab ? ' class="on"' : '') + '>' + t + '</button>';
     }).join('');
     el.querySelector('.rx-body').innerHTML = VIEWS[tab]();
     el.scrollTop = toEnd === true ? el.scrollHeight : top;
-    var msg = focused && el.querySelector('#rx-msg');
-    if (msg) { msg.focus(); msg.setSelectionRange(msg.value.length, msg.value.length); }
+    el.querySelectorAll('[data-col]').forEach(function (c) {
+      var chat = c.dataset.col === 'chat';
+      c.scrollTop = chat && (toEnd === true || !cols.chat) ? c.scrollHeight : cols[c.dataset.col] || 0;
+    });
+    var back = keep && el.querySelector('#' + keep);
+    if (back) { back.focus(); if (sel) { try { back.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
   }
   function close() { var el = document.getElementById('rx-ov'); if (el) el.remove(); }
   function open() {
@@ -469,15 +653,22 @@
       if (b.dataset.tab) {
         tab = b.dataset.tab; ib.phone = null; ib.thread = null; kn.edit = null; ib.error = '';
         render();
-        if (tab === 'Chats') refresh();
+        if (tab === 'Chats' || tab === 'Overview') refresh();
       }
       if (b.dataset.act) act(b.dataset.act, b.dataset.v);
     });
     el.addEventListener('change', function (e) {
       if (e.target.name === 'rx-num') wa.existing = e.target.value === 'old';
+      if (e.target.id === 'rx-assign') {
+        var pick = e.target.options[e.target.selectedIndex];
+        loadDetails('assign', { staffId: pick.value, staffName: pick.text });
+      }
+      if (e.target.id === 'rx-lead') loadDetails('setLead', { lead: e.target.value });
     });
     el.addEventListener('input', function (e) {
       if (e.target.id === 'rx-msg') ib.draft = e.target.value;
+      if (e.target.id === 'rx-note-text') ib.note = e.target.value;
+      if (e.target.id === 'rx-search') { ib.q = e.target.value; render(); }
       if (e.target.dataset.f && kn.edit) kn.edit[e.target.dataset.f] = e.target.value;
     });
     el.addEventListener('keydown', function (e) {
@@ -486,9 +677,10 @@
     document.body.appendChild(el);
     place();
     render();
+    refresh();
     var timer = setInterval(function () {
       if (!el.isConnected) return clearInterval(timer);
-      if (tab === 'Chats' && !document.hidden) refresh();
+      if ((tab === 'Chats' || tab === 'Overview') && !document.hidden) refresh();
     }, 8000);
   }
 
@@ -526,6 +718,16 @@
       '#rx-ov .rx-send{display:flex;gap:8px}#rx-ov .rx-send input{flex:1;min-width:0}#rx-ov .rx-send button.rx-gold{width:auto;margin:0}' +
       '#rx-ov input:not([type=tel]):not([type=radio]),#rx-ov textarea{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d8cfb5;border-radius:12px;font:16px/1.45 system-ui,sans-serif;background:#fff;color:#111}' +
       '#rx-ov .rx-line{margin-top:6px}' +
+      '#rx-ov .rx-filters{flex-wrap:wrap}#rx-ov .rx-tags{display:flex;align-items:center;gap:8px;flex-wrap:wrap}' +
+      '#rx-ov .rx-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#rx-ov .rx-num{font-size:26px;font-weight:700}' +
+      '#rx-ov select{box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;border:1px solid #d8cfb5;border-radius:12px;background:#fff;color:#111;font:16px system-ui,sans-serif}' +
+      '#rx-ov .rx-quote small{display:block;color:#4f4a3d;font-size:12px}' +
+      '#rx-ov.rx-wide{overflow:hidden}#rx-ov.rx-wide .rx-wrap{max-width:none;height:100%;box-sizing:border-box;padding:10px 0 0}' +
+      '#rx-ov.rx-wide .rx-head,#rx-ov.rx-wide .rx-tabs{padding:0 16px}#rx-ov.rx-wide .rx-tabs{flex:none}#rx-ov.rx-wide .rx-body{flex:1;min-height:0}' +
+      '#rx-ov .rx-cols{flex:1;min-height:0;display:grid;grid-template-columns:290px minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr);border-top:1px solid #e8dfc8}' +
+      '#rx-ov .rx-col{display:flex;flex-direction:column;gap:10px;overflow:auto;padding:12px;min-height:0}#rx-ov .rx-col>*{flex:none}' +
+      '#rx-ov .rx-col+.rx-col{border-left:1px solid #e8dfc8}#rx-ov .rx-side{background:#fff}#rx-ov .rx-col .rx-bar{margin-top:auto}' +
+      '#rx-ov button.rx-chat.sel{border:2px solid #111}' +
       '#rx-ov.rx-full .rx-wrap{min-height:100%;box-sizing:border-box}#rx-ov.rx-full .rx-body{flex:1}#rx-ov.rx-full .rx-bar{margin-top:auto}';
     document.head.appendChild(css);
     var sync = function () {
