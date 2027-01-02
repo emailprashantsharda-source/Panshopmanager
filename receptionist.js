@@ -286,7 +286,7 @@
     }).join('') : '<p>No services yet.</p>';
     return '<p class="rx-note">The AI answers only from what is on this screen.</p>' +
       card('<div class="rx-row"><b>Services and prices</b>' + link('services', 'Edit') + '</div>' + svc) +
-      card('<div class="rx-row"><b>Hours and address</b>' + link('editInfo', 'Edit') + '</div><p>' + esc(d.hours || 'Opening hours not added') + '</p><p>' + esc(d.address || 'Address not added') + '</p>') +
+      card('<div class="rx-row"><b>Hours and address</b>' + link('editInfo', 'Edit') + '</div><p>' + esc(d.hours || 'Opening hours not added') + '</p><p>' + esc(d.address || 'Address not added') + '</p><p>Customers at the same time: ' + (d.chairs || 1) + '</p>') +
       card('<b>Common questions</b>' + d.faqs.map(function (f, i) {
         return '<div class="rx-row rx-line"><span>' + esc(f.q) + '</span><button type="button" class="rx-link" data-act="editFaq" data-v="' + i + '">Edit</button></div>';
       }).join('') + gold('addFaq', 'Add a question', d.faqs.length >= 30));
@@ -298,7 +298,9 @@
       (e.index >= 0 ? '<button type="button" class="rx-link" data-act="deleteFaq"' + off + '>Delete question</button>' : '') + '</div>';
     if (e.type === 'info') {
       return head('Hours and address', 'knBack') + '<label for="rx-hours"><b>Opening hours</b></label><input id="rx-hours" data-f="hours" maxlength="200" placeholder="10 AM to 8 PM, Tuesday closed" value="' + esc(e.hours) + '">' +
-        '<label for="rx-addr"><b>Shop address</b></label><textarea id="rx-addr" data-f="address" rows="4" maxlength="300">' + esc(e.address) + '</textarea>' + save;
+        '<label for="rx-addr"><b>Shop address</b></label><textarea id="rx-addr" data-f="address" rows="4" maxlength="300">' + esc(e.address) + '</textarea>' +
+        '<label for="rx-chairs"><b>Customers you can serve at the same time</b></label><input id="rx-chairs" data-f="chairs" type="number" inputmode="numeric" min="1" max="20" value="' + esc(e.chairs) + '">' +
+        '<p class="rx-note">Count your chairs or stylists. The AI books up to this many for one time.</p>' + save;
     }
     return head(e.index >= 0 ? 'Edit question' : 'Add a question', 'knBack') +
       '<label for="rx-q"><b>Customer asks</b></label><input id="rx-q" data-f="q" maxlength="200" placeholder="Do you do bridal makeup?" value="' + esc(e.q) + '">' +
@@ -325,13 +327,13 @@
     var d = kn.data;
     if (name === 'knBack') { kn.edit = null; kn.error = ''; return render(); }
     if (!d) return;
-    if (name === 'editInfo') { kn.edit = { type: 'info', hours: d.hours, address: d.address }; kn.error = ''; return render(); }
+    if (name === 'editInfo') { kn.edit = { type: 'info', hours: d.hours, address: d.address, chairs: d.chairs || 1 }; kn.error = ''; return render(); }
     if (name === 'addFaq') { kn.edit = { type: 'faq', index: -1, q: '', a: '' }; kn.error = ''; return render(); }
     if (name === 'editFaq') { var f = d.faqs[+v]; if (!f) return; kn.edit = { type: 'faq', index: +v, q: f.q, a: f.a }; kn.error = ''; return render(); }
     var e = kn.edit;
     if (!e) return;
     if (name === 'save') {
-      if (e.type === 'info') return saveKnowledge({ hours: e.hours, address: e.address });
+      if (e.type === 'info') return saveKnowledge({ hours: e.hours, address: e.address, chairs: Number(e.chairs) });
       var list = d.faqs.slice();
       list[e.index >= 0 ? e.index : list.length] = { q: e.q, a: e.a };
       return saveKnowledge({ faqs: list });
