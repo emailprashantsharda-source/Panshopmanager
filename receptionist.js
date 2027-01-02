@@ -447,7 +447,7 @@
     var count = function (s) { return d.templates.filter(function (t) { return t.status === s; }).length; };
     var body = d.templates.length ? '<div class="rx-grid rx-three">' + stat(count('APPROVED'), 'Approved') + stat(count('PENDING'), 'Pending') + stat(count('REJECTED'), 'Rejected') + '</div>' +
       '<input id="rx-t-search" data-t="search" aria-label="Search templates" placeholder="Search templates" value="' + esc(tp.q) + '">' +
-      '<div class="rx-filters">' + [['all', 'All'], ['APPROVED', 'Approved'], ['DRAFT', 'Draft'], ['REJECTED', 'Rejected']].map(function (f) {
+      '<div class="rx-filters">' + [['all', 'All'], ['APPROVED', 'Approved'], ['PENDING', 'Pending'], ['DRAFT', 'Draft'], ['REJECTED', 'Rejected']].map(function (f) {
         return '<button type="button" class="rx-filter' + (tp.filter === f[0] ? ' on' : '') + '" data-act="tplFilter" data-v="' + f[0] + '">' + f[1] + '</button>';
       }).join('') + '</div><div class="rx-stack" id="rx-t-rows">' + tplRows() + '</div>' : libraryRows(true);
     var synced = d.syncedAt ? ' · last synced ' + dateTime(d.syncedAt) : '';
@@ -986,7 +986,7 @@
       if (tp.view) return templatesScreen();
       if (wa.welcome && wa.connection) return welcome();
       if (wa.billing && wa.billing.payments[wa.receipt]) return receipt();
-      return whatsapp() + yourPlan();
+      return whatsapp() + card('<div class="rx-row"><b>WhatsApp templates</b>' + link('tplOpen', 'Open') + '</div><p>Advanced. Your messages are already set up, so you need this only to change them or add your own.</p>') + yourPlan();
     }
   };
 
