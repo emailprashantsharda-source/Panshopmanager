@@ -49,9 +49,9 @@ messaging.onBackgroundMessage(function(payload) {
   const notification = (payload && payload.notification) || {};
   const data = (payload && payload.data) || {};
 
-  const title = notification.title || 'HisaabNow';
+  const title = notification.title || data.title || 'HisaabNow';
   const options = {
-    body: notification.body || '',
+    body: notification.body || data.body || '',
     icon: '/icons/icon-192.png',
     badge: '/icons/badge-72.png',
     tag: data.tag || 'hisaabnow-default', // notifications with same tag replace each other
@@ -76,6 +76,10 @@ self.addEventListener('notificationclick', function(event) {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       .then(function(clientList) {
+        // A receptionist alert: tell the open app which chat, without reloading it.
+        const rxchat = event.notification.data && event.notification.data.rxchat;
+        const open = rxchat && clientList.filter(c => c.url.indexOf(self.location.origin) !== -1)[0];
+        if (open) { open.postMessage({ rxchat }); return open.focus(); }
         // If there's already a window open, focus it
         for (let i = 0; i < clientList.length; i++) {
           const client = clientList[i];
