@@ -1595,6 +1595,11 @@ html.hn-touch[data-shell="desktop"] .hnd-pos-complete{margin-bottom:max(14px,env
         <div class="menu-text"><div class="menu-label menu-name" data-i18n="nav.appointments">Reservations</div><div class="menu-sub" data-i18n="more.viewBookingsWalk">View bookings & walk-ins</div></div>
         <svg class="menu-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:6px"><polyline points="9 18 15 12 9 6"/></svg>
       </button>
+      <button class="menu-item" id="more-receptionist-entry" style="display:none" onclick="window.HNReceptionist && HNReceptionist.open()">
+        <div class="menu-icon" style="background:#FFF1C9;color:#6B5200"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01"/></svg></div>
+        <div class="menu-text"><div class="menu-label menu-name">AI Receptionist</div><div class="menu-sub">WhatsApp chats and bookings</div></div>
+        <svg class="menu-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:6px"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
       <!-- (v34_035) T5 · Day book. For sabzi this is the product; billing is the
            optional extra. Sits above everything because he opens it twice a day
            and opens nothing else. Hidden for every other vertical. -->
@@ -6483,6 +6488,10 @@ hook();
     <button class="hnd-nav-item" type="button" data-hnd-nav="appointments" onclick="window.App && window.App.nav && window.App.nav('appointments')">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
       <span class="lbl" data-i18n="nav.appointments">Reservations</span>
+    </button>
+    <button class="hnd-nav-item" type="button" id="hnd-nav-receptionist" style="display:none" onclick="window.HNReceptionist && HNReceptionist.open()">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.8L3 21l1.9-5.1A8.4 8.4 0 1 1 21 11.5z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01"/></svg>
+      <span class="lbl">AI Receptionist</span>
     </button>
   </div>
 
@@ -13810,7 +13819,7 @@ setInterval(function(){var p=pg();if(p&&built&&p.offsetParent!==null)refresh()},
      All plan + role checks are server-side (staff360* Cloud Functions).
      Deep link: app.hisaabnow.com/?go=staff360  (optional &view=plans)
      Kill switch: localStorage.setItem('HN_S360','off'); location.reload() -->
-<script defer src="./staff360/staff360.js?v=v38_play_20270101"></script><script defer src="./receptionist.js?v=rx5"></script>
+<script defer src="./staff360/staff360.js?v=v38_play_20270101"></script><script defer src="./receptionist.js?v=rx6"></script>
 
 <style id="hn-appt-v3">
 #pg-appointments .stat-strip{display:flex!important;gap:0!important;margin:12px 16px 0!important;padding:0!important;background:#fff!important;border:1px solid #EFE8D7!important;border-radius:16px!important;overflow:hidden}
