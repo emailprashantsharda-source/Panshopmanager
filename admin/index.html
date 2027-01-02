@@ -5334,5 +5334,101 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 })();
 </script>
 <!-- ═══════════ END · GST INVOICE TAB ═══════════ -->
+<!-- ═══════════ ADMIN · AI RECEPTIONIST TAB ═══════════
+     Plan, replies, estimated AI cost and money received per salon (adminRxUsage, admin only).
+     Additive: injects a tab + view and wraps switchTab. -->
+<style>
+  #view-rx .rx-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:14px}
+  #view-rx .rx-c{background:#fff;border-radius:14px;padding:14px 16px;color:#4b5563;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  #view-rx .rx-c b{display:block;font-size:26px;color:#1f2937}
+  #view-rx .rx-list{display:none}
+  #view-rx .rx-p{border-radius:20px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+  #view-rx .rx-over{color:#9b1c12;font-weight:700}
+  #view-rx .rx-note{color:#4b5563;margin-top:12px}
+  #view-rx .rx-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  #view-rx .rx-n{text-align:right}
+  #view-rx a{color:#2A0800}
+  @media (max-width:640px){
+    #view-rx .rx-stats{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
+    #view-rx .rx-counts,#view-rx .rx-wide{display:none}
+    #view-rx .rx-list{display:block}
+    #view-rx .rx-list .rx-c{margin-bottom:10px;color:#1f2937}
+    #view-rx .rx-list .rx-c b{display:inline;font-size:14px}
+  }
+</style>
+<script type="module">
+import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
+(function () {
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const inr = n => '₹' + Math.round(n || 0).toLocaleString('en-IN');
+  const day = ms => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const el = id => document.getElementById(id);
+
+  function row(x, d) {
+    const hours = Math.max(1, Math.ceil((x.trialEndsAt - d.now) / 3600000));
+    const [bg, fg, label] = {
+      active: ['#E2F1E8', '#0B5A32', 'Active'], due: ['#FFF1C9', '#5A4400', 'Payment due'],
+      trial: ['#FFF1C9', '#5A4400', 'Trial · ' + hours + ' h left'], paused: ['#FBE4E1', '#9B1C12', 'Paused']
+    }[x.state];
+    const over = x.replies > d.fairUse;
+    return {
+      name: esc(x.name),
+      pill: `<span class="rx-p" style="background:${bg};color:${fg}">${label}</span>`,
+      paid: x.paidUntil ? day(x.paidUntil) : 'Not paid yet',
+      replies: x.replies.toLocaleString('en-IN'), over, cost: inr(x.aiCost), received: inr(x.received),
+      wa: x.phone ? `<a href="https://wa.me/${esc(x.phone)}" target="_blank" rel="noopener">WhatsApp</a>` : '—'
+    };
+  }
+
+  function paint(d) {
+    const t = d.totals, rows = d.salons.map(x => row(x, d));
+    const card = (label, value, extra) => `<div class="rx-c ${extra || ''}">${label}<b>${value}</b></div>`;
+    const empty = 'No salon has connected its number yet.';
+    el('rx-body').innerHTML =
+      '<div class="rx-stats">' + card('Active salons', t.active, 'rx-counts') + card('On free trial', t.trial, 'rx-counts') +
+      card('Due or paused', t.dueOrPaused, 'rx-counts') + card('Received', inr(t.received)) + card('AI cost (estimate)', inr(t.aiCost)) + '</div>' +
+      `<div class="rx-list">${t.active} active · ${t.trial} on trial · ${t.dueOrPaused} due or paused</div>` +
+      (rows.length ? '<div class="table-wrap rx-wide"><table><thead><tr><th>Salon</th><th>Status</th><th>Paid until</th>' +
+        `<th>Replies of ${d.fairUse.toLocaleString('en-IN')}</th><th class="rx-n">AI cost</th><th class="rx-n">Received</th><th class="rx-n">Contact</th></tr></thead><tbody>` +
+        rows.map(r => `<tr><td><b>${r.name}</b></td><td>${r.pill}</td><td>${r.paid}</td><td>${r.over ? `<span class="rx-over">${r.replies} · over fair use</span>` : r.replies}</td>` +
+          `<td class="rx-n">${r.cost}</td><td class="rx-n">${r.received}</td><td class="rx-n">${r.wa}</td></tr>`).join('') + '</tbody></table></div>' +
+        '<div class="rx-list" style="margin-top:10px">' + rows.map(r => `<div class="rx-c"><div class="rx-row"><b>${r.name}</b>${r.pill}</div>` +
+          `<div class="${r.over ? 'rx-over' : ''}">${r.over ? r.replies + ' replies · over fair use' : r.replies + ' of ' + d.fairUse.toLocaleString('en-IN') + ' replies'}</div>` +
+          `<div class="rx-row"><span>${r.paid === 'Not paid yet' ? r.paid : 'Paid until ' + r.paid} · AI ${r.cost}</span>${r.wa}</div></div>`).join('') + '</div>'
+        : `<div class="empty">${empty}</div>`) +
+      `<div class="rx-note">This month. AI cost is estimated from the words the AI reads and writes, at about ₹${d.usdInr} a dollar, and is counted from the day this screen went live. ` +
+      'PayU fees and hosting are not included. Meta bills WhatsApp charges to each salon.</div>';
+  }
+
+  async function load() {
+    el('rx-body').innerHTML = '<div class="loading">Loading…</div>';
+    try { paint((await httpsCallable(getFunctions(getApp(), 'us-central1'), 'adminRxUsage')({})).data); }
+    catch (e) { el('rx-body').innerHTML = `<div class="empty">Could not load: ${esc(e.message)}</div>`; window._rxLoaded = false; }
+  }
+
+  function init() {
+    const tabs = document.querySelector('.tabs'), anchor = el('view-promo');
+    if (!tabs || !anchor || !window.switchTab || el('tab-rx')) return;
+    const b = document.createElement('button');
+    b.className = 'tab-btn'; b.id = 'tab-rx'; b.textContent = '🤖 AI Receptionist';
+    b.onclick = () => window.switchTab('rx');
+    tabs.appendChild(b);
+    const view = document.createElement('div');
+    view.id = 'view-rx'; view.style.display = 'none';
+    view.innerHTML = '<div id="rx-body"></div>';
+    anchor.parentNode.insertBefore(view, anchor.nextSibling);
+    const orig = window.switchTab;
+    window.switchTab = function (tab) {
+      orig(tab);
+      view.style.display = tab === 'rx' ? 'block' : 'none';
+      if (tab === 'rx' && !window._rxLoaded) { window._rxLoaded = true; load(); }
+    };
+  }
+  if (document.readyState !== 'loading') init(); else document.addEventListener('DOMContentLoaded', init);
+  setTimeout(init, 1300);
+})();
+</script>
+<!-- ═══════════ END · AI RECEPTIONIST TAB ═══════════ -->
 </body>
 </html>
