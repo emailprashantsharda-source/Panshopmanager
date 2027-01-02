@@ -54,13 +54,17 @@
   function load() {
     var id = (shopRec() || {}).shopId;
     wa = { state: 'loading', shopId: id, signup: null, connection: null, step: '', existing: true, error: '', busy: false };
-    call('status').then(function (r) { if (wa.shopId !== id) return; apply(r); render(); },
+    call('status').then(function (r) { if (wa.shopId !== id) return; apply(r); if (wa.connection) readyMessages(); render(); },
       function () { if (wa.shopId !== id) return; wa.state = 'unavailable'; render(); });
   }
   function run(action, extra) {
     if (wa.busy) return;
     wa.busy = true; wa.error = ''; render();
-    call(action, extra).then(function (r) { wa.busy = false; wa.step = ''; apply(r); render(); },
+    call(action, extra).then(function (r) {
+      wa.busy = false; wa.step = ''; apply(r);
+      if (action === 'connect' && wa.connection) { wa.welcome = true; au.data = null; au.setup = false; readyMessages(); }
+      render();
+    },
       function (e) {
         wa.busy = false; wa.error = e.message || 'Please try again.';
         if (action === 'connect') wa.step = 'failed';
@@ -125,7 +129,7 @@
     var id = (shopRec() || {}).shopId;
     ib = { shopId: id, chats: null, filter: 'all', phone: null, thread: null, draft: '', error: '', busy: false, loading: false, q: '', note: '', details: null, detailsError: '', detailsBusy: false, side: false };
     kn = { shopId: id, data: null, edit: null, error: '', busy: false, loading: false };
-    au = { shopId: id, data: null, error: '', busy: false, loading: false, dues: null, duesError: '' };
+    au = { shopId: id, data: null, error: '', busy: false, loading: false, dues: null, duesError: '', duesAsked: false, setup: false, see: '', why: '' };
     tp = { shopId: id, data: null, error: '', note: '', busy: false, loading: false, view: '', filter: 'all', q: '', id: '', key: '', form: null };
   }
     function refresh() {
@@ -212,15 +216,40 @@
     var x = STATUS[status] || [status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, ' '), 'rx-need'];
     return '<span class="rx-pill ' + x[1] + '">' + esc(x[0]) + '</span>';
   }
-  var AUTOS = [['confirm', 'Confirm a booking', 'When staff add a booking in HisaabNow'],
-    ['remind', 'Remind before a visit', 'The day before at 6 PM, and 2 hours before'],
-    ['moved', 'Tell about a new time', 'When staff move a booking'],
-    ['cancelled', 'Tell about a cancellation', 'When staff cancel a booking']];
+  var AUTOS = [['confirm', 'Booking confirmed', 'Sent when a visit is booked', 'confirmation'],
+    ['remind', 'Reminder before visit', 'The day before and 2 hours before, for visits booked on WhatsApp', 'reminder'],
+    ['moved', 'Booking time changed', 'Sent when you move a visit', 'rescheduled'],
+    ['cancelled', 'Booking cancelled', 'Sent when a visit is cancelled', 'cancelled']];
+  var PAY = ['payment', 'Payment reminder', 'Sent only when you tap Remind on a pending bill', 'payment'];
+  var META_PAY = 'https://business.facebook.com/wa/manage/home/';
+  function msgBadge(status) {
+    var x = status === 'APPROVED' ? ['Ready', 'rx-ai'] : status === 'PENDING' ? ['Meta is checking', 'rx-wait']
+      : status === 'NONE' || status === 'DRAFT' ? ['Not sent yet', 'rx-wait'] : ['Not approved', 'rx-need'];
+    return '<span class="rx-pill ' + x[1] + '">' + x[0] + '</span>';
+  }
+  function statusOf(a) { return a[0] === 'payment' ? au.data.payment : au.data.rows[a[0]].status; }
+
+  /* A connected salon gets the ready-made messages without doing anything. Asked once each time the app is opened. */
+  function readyMessages() {
+    if (au.setup) return;
+    au.setup = true;
+    autoCall('setup');
+  }
+  /* "Send to Meta again": the same words the salon has now. */
+  function autoSend(key) {
+    var box = au, m = box.data && box.data.messages && box.data.messages[key];
+    if (!m || box.busy || box.loading) return;
+    box.busy = true; box.error = '';
+    call('submitTemplate', { id: key, key: key, name: m.name, header: m.header, body: m.body, footer: m.footer, button: m.button }).then(
+      function () { box.busy = false; if (box !== au) return; box.data = null; autoCall('automations'); render(); },
+      function (e) { box.busy = false; if (box !== au) return; box.error = e.message || 'Please try again.'; render(); });
+    render();
+  }
 
   function autoCall(action, extra) {
     var box = au;
     if (box.busy || box.loading) return;
-    box[action === 'automations' ? 'loading' : 'busy'] = true; box.error = '';
+    box[action === 'saveAutomation' ? 'busy' : 'loading'] = true; box.error = '';
     var done = function () { box.loading = false; box.busy = false; };
     call(action, extra).then(function (r) { done(); if (box !== au) return; box.data = r; render(); },
       function (e) { done(); if (box !== au) return; box.error = e.message || 'Please try again.'; render(); });
@@ -235,29 +264,70 @@
       function (e) { box.paying = ''; if (box !== au) return; box.duesError = e.message || 'Please try again.'; if (!box.dues) box.dues = []; render(); });
     if (phone) render();
   }
+  function seeLink(key) {
+    return au.data.messages ? '<button type="button" class="rx-link" data-act="autoSee" data-v="' + key + '">See message</button>' : '';
+  }
+  function problemCard(a) {
+    var status = statusOf(a), unsent = status === 'NONE' || status === 'DRAFT', m = (au.data.messages || {})[a[3]] || {};
+    var again = unsent || status === 'REJECTED';
+    return '<div class="rx-card rx-need"><div class="rx-row"><b>' + a[1] + '</b>' + msgBadge(status) + '</div><p>' +
+      (unsent ? 'This message has not reached Meta yet.' : status === 'REJECTED' ? 'Meta did not approve this message.' : 'Meta has stopped this message.') +
+      ' Your other messages are not affected.</p>' +
+      (again ? '<button type="button" class="rx-dark" data-act="autoSend" data-v="' + a[3] + '"' + (au.busy ? ' disabled' : '') + '>' +
+        (au.busy ? 'Please wait…' : unsent ? 'Send to Meta' : 'Send to Meta again') + '</button>' : '') +
+      (status === 'REJECTED' ? '<button type="button" class="rx-link" data-act="autoWhy" data-v="' + a[3] + '">See why</button>' +
+        (au.why === a[3] ? '<p>' + esc(m.reason || 'Meta did not give a reason.') + '</p>' : '') : '') + seeLink(a[3]) + '</div>';
+  }
+  function duesList() {
+    var d = au.data;
+    return au.dues === null ? '<p>Loading pending bills…</p>' : au.dues.length ? au.dues.map(function (x) {
+      return '<div class="rx-row rx-line"><span>' + esc(x.name) + ' · ' + inr(x.amount) + (x.why ? '<p>' + esc(x.why) + '</p>' : '') + '</span>' +
+        (x.why ? '' : '<button type="button" class="rx-link" data-act="payRemind" data-v="' + esc(x.phone) + '"' + (au.paying || d.payment !== 'APPROVED' ? ' disabled' : '') + '>' +
+          (au.paying === x.phone ? 'Sending…' : 'Remind') + '</button>') + '</div>';
+    }).join('') : au.duesError ? '' : '<p>No pending bills.</p>';
+  }
+  function seeMessage() {
+    var a = AUTOS.concat([PAY]).filter(function (x) { return x[3] === au.see; })[0], m = au.data.messages[au.see];
+    var buttons = au.see === 'reminder' ? ['I will be there', 'Reschedule', 'Cancel booking'] : m.button ? [m.button] : [];
+    return head(a[1], 'autoBack') + '<div class="rx-wa"><div class="rx-bub">' + (m.header ? '<b>' + esc(m.header) + '</b><br>' : '') + sampleText(m.body) +
+      (m.footer ? '<small>' + esc(m.footer) + '</small>' : '') + '</div>' + buttons.map(function (b) { return '<div class="rx-key">' + esc(b) + '</div>'; }).join('') + '</div>' +
+      '<p class="rx-note">Name, service, date, time and amount fill in on their own.</p>' + link('autoWording', 'Change wording (advanced)');
+  }
   function automations() {
     var d = au.data;
     if (!d) {
       return au.error ? card('<b>Could not load automations</b>' + problem(au.error) + link('autoReload', 'Try again')) : card('<p>Loading…</p>');
     }
+    if (au.see && d.messages) return seeMessage();
+    var all = AUTOS.concat([PAY]);
+    var bad = d.connected ? all.filter(function (a) { var s = statusOf(a); return s !== 'APPROVED' && s !== 'PENDING'; }) : [];
+    var waiting = d.connected && all.some(function (a) { return statusOf(a) === 'PENDING'; });
     var rows = AUTOS.map(function (a) {
+      if (bad.indexOf(a) >= 0) return '';
       var r = d.rows[a[0]];
       return card('<button type="button" class="rx-row rx-toggle" role="switch" aria-checked="' + r.on + '" data-act="autoToggle" data-v="' + a[0] + '"' +
         (au.busy ? ' disabled' : '') + '><span>' + a[1] + '</span><i class="rx-sw' + (r.on ? ' on' : '') + '" aria-hidden="true"></i></button>' +
-        '<p>' + a[2] + '</p><div class="rx-row rx-line"><p>Template</p>' + badge(r.status) + '</div>');
+        '<p>' + a[2] + '</p>' + (d.connected && r.status === 'PENDING' ? '<div class="rx-row">' + msgBadge(r.status) + '</div>' : '') + seeLink(a[3]));
     }).join('');
-    var dues = au.dues === null ? '<p>Loading pending bills…</p>' : au.dues.length ? au.dues.map(function (x) {
-      return '<div class="rx-row rx-line"><span>' + esc(x.name) + ' · ' + inr(x.amount) + (x.why ? '<p>' + esc(x.why) + '</p>' : '') + '</span>' +
-        (x.why ? '' : '<button type="button" class="rx-link" data-act="payRemind" data-v="' + esc(x.phone) + '"' + (au.paying || d.payment !== 'APPROVED' ? ' disabled' : '') + '>' +
-          (au.paying === x.phone ? 'Sending…' : 'Remind') + '</button>') + '</div>';
-    }).join('') : au.duesError ? '' : '<p>No pending bills.</p>';
-    return '<p class="rx-note">Messages sent for you. Only to customers who have messaged you on WhatsApp. Customers who reply STOP get no more.</p>' +
-      (d.connected ? '' : '<div class="rx-note-box">Connect your WhatsApp number in Settings first.</div>') + rows +
-      card('<div class="rx-row"><b>Payment reminder</b>' + badge(d.payment) + '</div><p>Sent only when you tap Remind.</p>' + dues + problem(au.duesError)) +
-      problem(au.error) +
-      '<p class="rx-note">Meta charges you about ₹0.12 plus GST for a service message sent outside the 24-hour chat window. ' +
-      '<a href="https://business.facebook.com/wa/manage/home/" target="_blank" rel="noopener">Add a payment method</a></p>' +
-      link('tplOpen', 'Manage templates');
+    var pay = card('<div class="rx-row"><b>' + PAY[1] + '</b>' + (d.connected && bad.indexOf(PAY) < 0 ? msgBadge(d.payment) : '') + '</div><p>' + PAY[2] + '</p>' +
+      seeLink('payment') + duesList() + problem(au.duesError));
+    return '<p class="rx-note">' + (!d.connected ? 'Messages HisaabNow sends for you.' : bad.length || waiting ? 'HisaabNow sends these for you. Turn off any you do not want.'
+        : 'Your messages are ready. Turn off any you do not want.') + '</p>' +
+      (d.connected ? '' : '<div class="rx-note-box">Connect your WhatsApp number in Settings. Your messages are then set up for you.</div>') +
+      bad.map(problemCard).join('') + rows + pay + problem(au.error) + (waiting ? link('autoReload', 'Check with Meta again') : '') +
+      '<p class="rx-note">Only to customers who have messaged you on WhatsApp. Customers who reply STOP get no more. Meta charges you about ₹0.14 for each message. ' +
+      '<a href="' + META_PAY + '" target="_blank" rel="noopener">Add a payment method</a></p>';
+  }
+
+  /* Right after connecting: what is happening, and the one thing left for the owner. */
+  function welcome() {
+    var d = au.data;
+    var list = d ? card(AUTOS.concat([PAY]).map(function (a) { return '<div class="rx-row rx-line"><span>' + a[1] + '</span>' + msgBadge(statusOf(a)) + '</div>'; }).join(''))
+      : au.error ? card(problem(au.error) + link('autoReload', 'Try again')) : card('<p>Sending your messages to Meta…</p>');
+    return head('WhatsApp connected', 'welcomeDone') + '<p class="rx-note">We are setting up your messages. You do not need to write anything.</p>' + list +
+      '<div class="rx-note-box"><b>One step for you</b><p>Add a payment method in Meta. Meta charges you about ₹0.14 for each message.</p>' +
+      '<a class="rx-dark" href="' + META_PAY + '" target="_blank" rel="noopener">Add payment in Meta</a></div>' +
+      '<p class="rx-note">Your receptionist can already reply to your test phone.</p>' + gold('welcomeDone', 'Done');
   }
 
   function tplCall(action, extra, then) {
@@ -273,7 +343,11 @@
     }, function (e) { box.loading = false; box.busy = false; if (box !== tp) return; box.error = e.message || 'Please try again.'; render(); });
     render();
   }
-  function tplOpen() { tab = 'Settings'; tp.view = 'list'; tp.data = null; tp.filter = 'all'; tp.q = ''; tplCall('templates'); }
+  function tplOpen(key) {
+    tab = 'Settings'; tp.view = 'list'; tp.data = null; tp.filter = 'all'; tp.q = ''; tp.from = key || '';
+    tplCall('templates', null, function () { if (key) tplAct(tplFind(key) ? 'tplShow' : 'tplUse', key); });
+  }
+  function tplLeave() { tp.view = ''; if (tp.from) { tab = 'Automations'; tp.from = ''; } render(); }
   function tplFind(id) { return ((tp.data && tp.data.templates) || []).filter(function (t) { return t.id === id; })[0]; }
   function tplLib(key) { return ((tp.data && tp.data.library) || []).filter(function (t) { return t.key === key; })[0]; }
   function tplEdit(source, id, key) {
@@ -383,10 +457,10 @@
   }
   function tplAct(name, v) {
     if (name === 'tplOpen') return tplOpen();
-    if (name === 'tplClose') { tp.view = ''; return render(); }
+    if (name === 'tplClose') return tplLeave();
     if (name === 'tplReload') return tplCall('templates');
     if (!tp.data) return;
-    if (name === 'tplList') { tp.view = 'list'; tp.error = ''; tp.note = ''; return render(); }
+    if (name === 'tplList') { if (tp.from) return tplLeave(); tp.view = 'list'; tp.error = ''; tp.note = ''; return render(); }
     if (name === 'tplAdd') { tp.view = 'add'; tp.error = ''; tp.note = ''; return render(); }
     if (name === 'tplFilter') { tp.filter = v; return render(); }
     if (name === 'tplUse') { tplEdit(tplLib(v), '', v); return render(); }
@@ -794,7 +868,12 @@
     if (name === 'takeover' || name === 'giveBack') return chatAct(name);
     if (name === 'send') return ib.draft.trim() ? chatAct('send', { text: ib.draft }) : undefined;
     if (name === 'knReload') { loadKnowledge(); return render(); }
-    if (name === 'autoReload') { au.dues = null; autoCall('automations'); duesCall(); return render(); }
+    if (name === 'autoReload') { au.dues = null; au.error = ''; autoCall('automations'); duesCall(); return render(); }
+    if (name === 'autoSee') { au.see = v; return render(); }
+    if (name === 'autoBack') { au.see = ''; return render(); }
+    if (name === 'autoWhy') { au.why = au.why === v ? '' : v; return render(); }
+    if (name === 'autoSend') return autoSend(v);
+    if (name === 'autoWording') { var key = au.see; return tplOpen(key); }
     if (name === 'autoToggle' && au.data) return autoCall('saveAutomation', { name: v, on: !au.data.rows[v].on });
     if (name === 'payRemind') return window.confirm('Send this customer a payment reminder on WhatsApp?') ? duesCall(v) : undefined;
     if (name === 'services') { close(); return window.App && App.nav && App.nav('catalog'); }
@@ -874,6 +953,7 @@
     if (name === 'metaPayment') return run('metaPayment');
     if (name === 'receipt') { wa.receipt = +v; return render(); }
     if (name === 'receiptBack') { wa.receipt = null; return render(); }
+    if (name === 'welcomeDone') { wa.welcome = false; return render(); }
     if (name === 'choose') { wa.step = 'choose'; wa.error = ''; loadSdk(); return render(); }
     if (name === 'addInfo') { tab = 'Knowledge'; render(); return kn.data ? inboxAct('editInfo') : undefined; }
     if (name === 'back') { wa.step = ''; return render(); }
@@ -896,15 +976,17 @@
       return kn.edit ? editor() : knowledgeList();
     },
     Automations: function () {
-      if (!au.data && !au.error && !au.loading) { autoCall('automations'); au.dues = null; duesCall(); }
+      if (!au.data && !au.error && !au.loading) autoCall('automations');
+      if (!au.duesAsked) { au.duesAsked = true; duesCall(); }
       return automations();
     },
     Analytics: function () { return empty('No data yet', 'Analytics use real conversations and bookings only.'); },
     Settings: function () {
       if (wa.state === 'idle' || wa.shopId !== (shopRec() || {}).shopId) load();
       if (tp.view) return templatesScreen();
+      if (wa.welcome && wa.connection) return welcome();
       if (wa.billing && wa.billing.payments[wa.receipt]) return receipt();
-      return whatsapp() + card('<div class="rx-row"><b>WhatsApp templates</b>' + link('tplOpen', 'Open') + '</div><p>The messages Meta approves for bookings and payments.</p>') + yourPlan();
+      return whatsapp() + yourPlan();
     }
   };
 
@@ -918,7 +1000,7 @@
     var top = el.scrollTop, cols = {};
     el.querySelectorAll('[data-col]').forEach(function (c) { cols[c.dataset.col] = c.scrollTop; });
     var wide = tab === 'Chats' && isWide();
-    var full = !wide && ((tab === 'Chats' && ib.phone) || (tab === 'Knowledge' && kn.edit) || (tab === 'Settings' && tp.view));
+    var full = !wide && ((tab === 'Chats' && ib.phone) || (tab === 'Knowledge' && kn.edit) || (tab === 'Settings' && (tp.view || wa.welcome)) || (tab === 'Automations' && au.see));
     var side = document.querySelector('.hnd-sb');
     el.querySelector('.rx-head').style.display = full || (wide && side && side.getClientRects().length) ? 'none' : '';
     el.querySelector('.rx-tabs').style.display = full ? 'none' : '';
@@ -1005,6 +1087,7 @@
       '#rx-ov h2{font-size:17px;margin:8px 0 0}#rx-ov button:disabled{opacity:.5}#rx-ov a{display:inline-block;color:#6b5310;margin-top:8px}' +
       '#rx-ov button.rx-gold{display:block;width:100%;background:#D4A72C;margin-top:10px;padding:14px}' +
       '#rx-ov button.rx-fb{background:#1459c9;color:#fff;padding:14px}#rx-ov button.rx-outline{display:block;width:100%;border:1px solid #111;margin-top:8px}' +
+      '#rx-ov a.rx-dark{display:flex;justify-content:center;align-items:center;min-height:48px;border-radius:12px;color:#fff;background:#111;text-decoration:none;font-weight:700}' +
       '#rx-ov button.rx-link{text-decoration:underline;color:#6b5310}' +
       '#rx-ov input[type=tel]{box-sizing:border-box;width:100%;padding:12px;margin-top:8px;border:1px solid #d8cfb5;border-radius:10px;font-size:16px}' +
       '#rx-ov .rx-opt{display:flex;gap:10px;cursor:pointer}#rx-ov .rx-err{color:#9b1c1c}' +
